@@ -88,15 +88,20 @@ namespace DGtal
     using size_type = Size;
     using difference_type = std::ptrdiff_t;
 
-    /// Iterates over values in increasing order. Dereference returns a value.
-    /// Treat all iterators as invalidated by any change to the stored intervals.
+    /// Iterates over the integers in increasing order, with C++20 bidirectional traversal.
+    /// Dereferencing returns a copy of the integer.
+    /// @warning Any change to the stored intervals invalidates all iterators.
     class const_iterator
     {
       friend class IntegralIntervals;
       const Self* owner = nullptr;
-      Size index = 0;
+      Size index = 0; // The interval count marks the past-the-end position.
       Integer value{};
 
+      /// Constructs an iterator at a position in the interval storage.
+      /// @param set the owning set.
+      /// @param i the interval index, or the interval count for the past-the-end position.
+      /// @param x the current value, ignored at the past-the-end position.
       const_iterator(const Self* set, Size i, Integer x)
         : owner(set), index(i), value(std::move(x)) {}
 
@@ -108,9 +113,15 @@ namespace DGtal
       using reference = Integer;
       using pointer = void;
 
+      /// Constructs an iterator that is not associated with a set.
       const_iterator() = default;
+      /// @return a copy of the current integer.
+      /// @pre This iterator is dereferenceable.
       Integer operator*() const { return value; }
 
+      /// Advances to the next integer or to the past-the-end position.
+      /// @pre This iterator is dereferenceable.
+      /// @return a reference to this iterator.
       const_iterator& operator++()
       {
         const auto& intervals = owner->myData;
@@ -123,6 +134,9 @@ namespace DGtal
         return *this;
       }
 
+      /// Advances to the next position.
+      /// @pre This iterator is dereferenceable.
+      /// @return the iterator before advancement.
       const_iterator operator++(int)
       {
         auto previous = *this;
@@ -130,6 +144,9 @@ namespace DGtal
         return previous;
       }
 
+      /// Moves to the preceding integer.
+      /// @pre This iterator has a predecessor. The past-the-end iterator of a nonempty set satisfies this condition.
+      /// @return a reference to this iterator.
       const_iterator& operator--()
       {
         const auto& intervals = owner->myData;
@@ -142,6 +159,9 @@ namespace DGtal
         return *this;
       }
 
+      /// Moves to the preceding integer.
+      /// @pre This iterator has a predecessor.
+      /// @return the iterator before decrement.
       const_iterator operator--(int)
       {
         auto previous = *this;
@@ -149,6 +169,8 @@ namespace DGtal
         return previous;
       }
 
+      /// @param other the iterator to compare with this iterator.
+      /// @return 'true' if both iterators designate the same position in the same set, or if both are default-constructed.
       bool operator==(const const_iterator& other) const
       {
         return owner == other.owner && index == other.index
@@ -160,17 +182,25 @@ namespace DGtal
     using const_reverse_iterator = std::reverse_iterator<const_iterator>;
     using reverse_iterator = const_reverse_iterator;
 
+    /// @return an iterator to the smallest integer, or end() if the set is empty.
     iterator begin() const
     {
       return empty() ? end() : iterator(this, 0, myData.front().first);
     }
 
+    /// @return the past-the-end iterator for increasing traversal.
     iterator end() const { return iterator(this, myData.size(), Integer{}); }
+    /// @return the same iterator as begin().
     const_iterator cbegin() const { return begin(); }
+    /// @return the same iterator as end().
     const_iterator cend() const { return end(); }
+    /// @return a reverse iterator to the largest integer, or rend() if the set is empty.
     reverse_iterator rbegin() const { return reverse_iterator(end()); }
+    /// @return the past-the-end iterator for decreasing traversal.
     reverse_iterator rend() const { return reverse_iterator(begin()); }
+    /// @return the same iterator as rbegin().
     const_reverse_iterator crbegin() const { return rbegin(); }
+    /// @return the same iterator as rend().
     const_reverse_iterator crend() const { return rend(); }
 
     /// Default Constructor
@@ -194,6 +224,8 @@ namespace DGtal
     /// @return a reference to this object.
     Self& operator=( Self&& other ) = default;
 
+    /// Constructs a set from a list of integers.
+    /// @param values the integers to insert.
     IntegralIntervals(std::initializer_list<Integer> values)
       : IntegralIntervals(values.begin(), values.end()) {}
 
@@ -222,7 +254,7 @@ namespace DGtal
     /// Clears the data structure.
     void clear() { myData.clear(); }
 
-    /// @return a const reference to the current data
+    /// @return a const reference to the sorted, disjoint, nonadjacent closed intervals.
     const Container& data() const { return myData; }
 
     /// @return 'true' if the set contains no element
@@ -239,6 +271,7 @@ namespace DGtal
         if constexpr (std::is_integral_v<Integer>)
         {
           using U = std::make_unsigned_t<Integer>;
+          // The unsigned difference represents hi - lo even across zero.
           const U span = static_cast<U>(static_cast<U>(hi) - static_cast<U>(lo));
           if (span >= available) throw std::overflow_error("IntegralIntervals::size");
           total += static_cast<Size>(span) + 1;
@@ -253,7 +286,7 @@ namespace DGtal
       return total;
     }
 
-    /// @return the current allocated space in the object container.
+    /// @return the number of intervals that can be stored without reallocating.
     Size capacity() const
     {
       return myData.capacity();
@@ -290,20 +323,28 @@ namespace DGtal
       return S;
     }
 
+    /// @param x the integer to look up.
+    /// @return 'true' iff the set contains @a x.
     bool contains(const Integer& x) const
     {
       const Size i = lowerIndex(x);
       return i < myData.size() && myData[i].first <= x;
     }
 
+    /// @param x the integer to look up.
+    /// @return 1 if the set contains @a x, and 0 otherwise.
     Size count(const Integer& x) const { return contains(x) ? 1 : 0; }
 
+    /// @param x the integer to look up.
+    /// @return an iterator to @a x if it is present, or end() otherwise.
     iterator find(const Integer& x) const
     {
       const Size i = lowerIndex(x);
       return i < myData.size() && myData[i].first <= x ? iterator(this, i, x) : end();
     }
 
+    /// @param x the integer to look up.
+    /// @return an iterator to the first integer greater than or equal to @a x, or end().
     iterator lower_bound(const Integer& x) const
     {
       const Size i = lowerIndex(x);
@@ -311,8 +352,12 @@ namespace DGtal
       return iterator(this, i, std::max(x, myData[i].first));
     }
 
+    /// @param x the integer to look up.
+    /// @return an iterator to the first integer strictly greater than @a x, or end().
     iterator upper_bound(const Integer& x) const { return equal_range(x).second; }
 
+    /// @param x the integer to look up.
+    /// @return the half-open range of elements equal to @a x. If @a x is absent, both iterators equal lower_bound(x).
     std::pair<iterator, iterator> equal_range(const Integer& x) const
     {
       auto first = lower_bound(x);
@@ -321,41 +366,65 @@ namespace DGtal
       return {std::move(first), std::move(last)};
     }
 
+    /// Inserts an integer into the set.
+    /// @param x the integer to insert.
+    /// @return an iterator to @a x and a flag that is 'true' iff @a x was newly inserted.
     std::pair<iterator, bool> insert(Integer x)
     {
       const auto [index, inserted] = insertInterval({x, x});
       return {iterator(this, index, std::move(x)), inserted};
     }
 
-    /// Add an inclusive interval. Requires lo <= hi.
+    /// Inserts all integers in a closed interval.
+    /// @param lo,hi the inclusive endpoints.
+    /// @pre @a lo is less than or equal to @a hi.
     void insert(Integer lo, Integer hi)
     {
       insertInterval({std::move(lo), std::move(hi)});
     }
 
+    /// Inserts all integers in a closed interval.
+    /// @param interval the interval to insert.
+    /// @pre The first endpoint is less than or equal to the second.
     void insert(Interval interval) { insertInterval(std::move(interval)); }
 
+    /// Inserts the integers in a half-open range.
+    /// @tparam InputIterator an input iterator over values convertible to Integer.
+    /// @param first,last the bounds of the range.
     template <std::input_iterator InputIterator>
     void insert(InputIterator first, InputIterator last)
     {
       add(Self(first, last));
     }
 
+    /// Inserts the integers in a list.
+    /// @param values the integers to insert.
     void insert(std::initializer_list<Integer> values)
     {
       insert(values.begin(), values.end());
     }
 
+    /// Erases an integer from the set.
+    /// @param x the integer to erase.
+    /// @return 1 if an integer was erased, and 0 otherwise.
     Size erase(Integer x) { return eraseInterval({x, x}) ? 1 : 0; }
 
-    /// Remove an inclusive interval. Requires lo <= hi.
+    /// Erases all integers in a closed interval.
+    /// @param lo,hi the inclusive endpoints.
+    /// @pre @a lo is less than or equal to @a hi.
     void erase(Integer lo, Integer hi)
     {
       eraseInterval({std::move(lo), std::move(hi)});
     }
 
+    /// Erases all integers in a closed interval.
+    /// @param interval the interval to erase.
+    /// @pre The first endpoint is less than or equal to the second.
     void erase(Interval interval) { eraseInterval(std::move(interval)); }
 
+    /// Erases the integer at a given position.
+    /// @param pos a dereferenceable iterator into this set.
+    /// @return an iterator to the following integer, or end() if none remains.
     iterator erase(const_iterator pos)
     {
       const Integer x = *pos;
@@ -363,22 +432,32 @@ namespace DGtal
       return lower_bound(x);
     }
 
+    /// Erases the integers in a half-open range.
+    /// @param first,last the bounds of a valid range in this set.
+    /// @return an iterator to the integer previously designated by @a last, or end() if @a last was past the end.
     iterator erase(const_iterator first, const_iterator last)
     {
       if (first == last) return last;
       const bool toEnd = last.index == myData.size();
       const Integer next = last.value;
+      // In a nonempty range with a dereferenceable last, next has a predecessor.
       const Integer hi = toEnd ? myData.back().second : Integer(next - 1);
       eraseInterval({first.value, hi});
       return toEnd ? end() : lower_bound(next);
     }
 
+    /// Replaces this set with its union with @a other.
+    /// @param other the set to add.
+    /// @return a reference to this object.
     Self& add(const Self& other)
     {
       if (this != &other && !other.empty()) *this = set_union(other);
       return *this;
     }
 
+    /// Removes all integers in @a other from this set.
+    /// @param other the set to subtract.
+    /// @return a reference to this object.
     Self& subtract(const Self& other)
     {
       if (this == &other) clear();
@@ -386,6 +465,9 @@ namespace DGtal
       return *this;
     }
 
+    /// @param other the second operand.
+    /// @return the union of the two sets.
+    /// @note The number of interval operations is linear in the total number of input intervals.
     Self set_union(const Self& other) const
     {
       if (this == &other) return *this;
@@ -402,6 +484,9 @@ namespace DGtal
       return result;
     }
 
+    /// @param other the second operand.
+    /// @return the integers in this set that do not belong to @a other.
+    /// @note The number of interval operations is linear in the total number of input intervals.
     Self set_difference(const Self& other) const
     {
       Self result;
@@ -422,6 +507,7 @@ namespace DGtal
         {
           if (start < b->first)
             result.myData.emplace_back(start, Integer(b->first - 1));
+          // Keep b in place if it may also cover the next source interval.
           if (hi <= b->second) break;
           start = b->second + 1;
           ++b;
@@ -432,6 +518,9 @@ namespace DGtal
       return result;
     }
 
+    /// @param other the second operand.
+    /// @return the intersection of the two sets.
+    /// @note The number of interval operations is linear in the total number of input intervals.
     Self set_intersection(const Self& other) const
     {
       Self result;
@@ -448,13 +537,16 @@ namespace DGtal
       return result;
     }
 
+    /// @param other the second operand.
+    /// @return the symmetric difference of the two sets.
+    /// @note The number of interval operations is linear in the total number of input intervals.
     Self set_symmetric_difference(const Self& other) const
     {
       return set_difference(other).set_union(other.set_difference(*this));
     }
 
     /// Consider the set of integers as points, transform them into
-    /// pointels inn Khalimsky coordinates and build their star. All
+    /// pointels in Khalimsky coordinates and build their star. All
     /// integers are multiplied by two. All doubled integers are
     /// completed with their immediately inferior and superior value.
     ///
@@ -506,6 +598,7 @@ namespace DGtal
       IntegerRange result;
       for (const auto& [lo, hi] : myData)
       {
+        // Round the two halves outward to reach the extreme pointels.
         Integer x = lo / 2;
         Integer last = hi / 2;
         if (lo % 2 < 0) --x;
@@ -534,8 +627,12 @@ namespace DGtal
       return true;
     }
 
+    /// @param other the set to compare with this set.
+    /// @return 'true' iff both sets contain the same integers.
     bool operator==(const Self& other) const { return equals(other); }
 
+    /// @param other the set to compare with this set.
+    /// @return 'true' iff both sets contain the same integers.
     bool equals( const Self& other ) const
     {
       if ( myData.size() != other.myData.size() ) return false;
@@ -577,12 +674,17 @@ public:
     }
 
   private:
-    // The addition is representable since it is evaluated only if right < left.
+    /// @param right the right endpoint of the first interval.
+    /// @param left the left endpoint of the second interval.
+    /// @return 'true' iff there is an integer strictly between @a right and @a left, in that order.
     static bool hasGap(const Integer& right, const Integer& left)
     {
+      // The strict order guarantees that right + 1 is representable.
       return right < left && right + 1 < left;
     }
 
+    /// @param x the integer to look up.
+    /// @return the index of the first interval whose right endpoint is at least @a x, or the interval count.
     Size lowerIndex(const Integer& x) const
     {
       const auto first = std::lower_bound(
@@ -593,7 +695,9 @@ public:
       return static_cast<Size>(first - myData.begin());
     }
 
-    /// Append a sorted interval and coalesce it with the tail if needed.
+    /// Appends an interval and coalesces it with the tail if needed.
+    /// @param interval the closed interval to append.
+    /// @pre The interval is valid and its left endpoint is at least the left endpoint of the current tail, if any.
     void append(Interval interval)
     {
       if (myData.empty() || hasGap(myData.back().second, interval.first))
@@ -602,6 +706,10 @@ public:
         myData.back().second = std::move(interval.second);
     }
 
+    /// Inserts a closed interval and coalesces overlapping or adjacent intervals.
+    /// @param interval the interval to insert.
+    /// @pre The first endpoint is less than or equal to the second.
+    /// @return the index of the interval containing the inserted values and a flag indicating whether the set grew.
     std::pair<Size, bool> insertInterval(Interval interval)
     {
       if (myData.empty() || hasGap(myData.back().second, interval.first))
@@ -638,6 +746,10 @@ public:
       return {index, true};
     }
 
+    /// Erases a closed interval in a single block deletion or split.
+    /// @param interval the interval to erase.
+    /// @pre The first endpoint is less than or equal to the second.
+    /// @return 'true' iff at least one integer was erased.
     bool eraseInterval(const Interval& interval)
     {
       const Size index = lowerIndex(interval.first);
@@ -655,6 +767,7 @@ public:
 
       const bool keepLeft = first->first < interval.first;
       const bool keepRight = interval.second < (last - 1)->second;
+      // Compute successor and predecessor bounds only for surviving fragments.
       Integer leftHi{};
       Integer rightLo{};
       if (keepLeft) leftHi = interval.first - 1;
@@ -663,6 +776,7 @@ public:
       if (keepLeft && keepRight && first + 1 == last)
       {
         Interval right{std::move(rightLo), first->second};
+        // Insert first, so allocation failure leaves the original interval intact.
         const auto rightIt = myData.insert(last, std::move(right));
         (rightIt - 1)->second = std::move(leftHi);
         return true;
