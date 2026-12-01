@@ -127,49 +127,7 @@ typename DGtal::BoundedLatticePolytopeCounter<TSpace>::Interval
 DGtal::BoundedLatticePolytopeCounter<TSpace>::
 intersectionIntervalAlongAxis( Point p, Dimension a ) const
 {
-  ASSERT( myPolytope != nullptr );
-  const Polytope& P = *myPolytope;
-  const InequalityMatrix&  A = P.getA();
-  const InequalityVector&  B = P.getB();
-  const std::vector<bool>& I = P.getI();
-  Integer x_min = myLower[ a ];
-  Integer x_max = myUpper[ a ]+1;
-  Integer x = 0;
-  const Integer x_a = x_min;
-  p[ a ] = x_a;
-  bool empty = false;
-  for ( Dimension k = 0; k < A.size(); k++ )
-    {
-      const Integer c = A[ k ].dot( p );
-      const Integer n = A[ k ][ a ];
-      const Integer b = B[ k ];
-      if ( n == 0 )
-        { // constraint is // to the specified axis.
-          empty = ! ( I[ k ] ? ( c <= b ) : c < b );
-        }
-      else if ( n > 0 )
-        {
-          Integer d = b - c;
-          if ( d < 0 ) empty = true;
-          else
-            {
-              x = I[ k ] ? ( d / n + 1 ) : ( (d+n-1) / n ) ;
-              x_max = std::min( x_max, x_a + x );
-            }
-        }
-      else // ( n < 0 )
-        {
-          Integer d = c - b;
-          if ( d >= 0 )
-            {
-              x = I[ k ] ? ( (d-n-1) / -n ) : ( d / -n + 1 );
-              x_min = std::max( x_min, x_a + x );
-            }
-          // otherwise the constraint is true
-        }
-      if ( empty || ( x_max <= x_min ) ) return Interval( 0, 0 );
-    }
-  return Interval( x_min, x_max );
+  return section<false>( p, a, myLower[a], myUpper[a], 0 );
 }
 
 //-----------------------------------------------------------------------------
@@ -178,49 +136,102 @@ typename DGtal::BoundedLatticePolytopeCounter<TSpace>::Interval
 DGtal::BoundedLatticePolytopeCounter<TSpace>::
 interiorIntersectionIntervalAlongAxis( Point p, Dimension a ) const
 {
+  return section<true>( p, a, myLower[a], myUpper[a], 0 );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TSpace>
+template <bool Strict>
+typename DGtal::BoundedLatticePolytopeCounter<TSpace>::Interval
+DGtal::BoundedLatticePolytopeCounter<TSpace>::
+section( Point p, Dimension a, const Integer& lo,
+         const Integer& hi, std::size_t first ) const
+{
   ASSERT( myPolytope != nullptr );
-  const Polytope& P = *myPolytope;
-  const InequalityMatrix&  A = P.getA();
-  const InequalityVector&  B = P.getB();
-  Integer x_min = myLower[ a ];
-  Integer x_max = myUpper[ a ]+1;
-  Integer x = 0;
-  const Integer x_a = x_min;
-  p[ a ] = x_a;
-  bool empty = false;
-  // We must take into account also bounding box constraints for interior points.
-  for ( Dimension k = 0; k < A.size(); k++ )
+  const auto& A = myPolytope->getA();
+  const auto& B = myPolytope->getB();
+  const auto& I = myPolytope->getI();
+  Integer x_min = lo;
+  Integer x_max = hi + 1;
+  // Keep the original anchor even when the scan bounds have been tightened.
+  const Integer x_a = myLower[a];
+  p[a] = x_a;
+  for ( std::size_t k = first; k < A.size(); ++k )
     {
-      const Integer c = A[ k ].dot( p );
-      const Integer n = A[ k ][ a ];
-      const Integer b = B[ k ];
+      const Integer c = A[k].dot( p );
+      const Integer n = A[k][a];
+      const Integer& b = B[k];
+      const bool closed = !Strict && I[k];
       if ( n == 0 )
-        { // constraint is // to the specified axis.
-          empty = ( b <= c );
+        {
+          if ( closed ? c > b : c >= b ) return Interval( 0, 0 );
         }
       else if ( n > 0 )
         {
-          Integer d = b - c;
-          if ( d < 0 ) empty = true;
-          else
-            {
-              x = (d+n-1) / n;
-              x_max = std::min( x_max, x_a + x );
-            }
+          if ( c > b ) return Interval( 0, 0 );
+          const Integer d = b - c;
+          const Integer offset = d / n + ( closed || d % n != 0 );
+          const Integer bound = x_a + offset;
+          x_max = std::min( x_max, bound );
         }
-      else // ( n < 0 )
+      else
         {
-          Integer d = c - b;
-          if ( d >= 0 )
+          if ( c >= b )
             {
-              x = d / -n + 1;
-              x_min = std::max( x_min, x_a + x );
+              const Integer d = c - b;
+              const Integer divisor = -n;
+              const Integer offset = d / divisor + ( !closed || d % divisor != 0 );
+              const Integer bound = x_a + offset;
+              x_min = std::max( x_min, bound );
             }
-          // otherwise the constraint is true
         }
-      if ( empty || ( x_max <= x_min ) ) return Interval( 0, 0 );
+      if ( x_max <= x_min ) return Interval( 0, 0 );
     }
   return Interval( x_min, x_max );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TSpace>
+template <bool Strict>
+std::size_t
+DGtal::BoundedLatticePolytopeCounter<TSpace>::
+countSections( Dimension a ) const
+{
+  ASSERT( myPolytope != nullptr );
+  const auto& B = myPolytope->getB();
+  const auto& I = myPolytope->getI();
+  Point lo = myLower;
+  Point hi = myUpper;
+  for ( Dimension k = 0; k < dimension; ++k )
+    {
+      const bool strictUpper = Strict || !I[2*k];
+      const bool strictLower = Strict || !I[2*k + 1];
+      const Integer& upper = B[2*k];
+      const Integer& negativeLower = B[2*k + 1];
+      if constexpr ( std::numeric_limits<Integer>::is_bounded )
+        {
+          using Limits = std::numeric_limits<Integer>;
+          // An unrepresentable bound here excludes every representable point.
+          if ( strictUpper && upper == Limits::min() ) return 0;
+          if ( negativeLower < -Limits::max()
+               || ( strictLower && negativeLower == -Limits::max() ) ) return 0;
+        }
+      const Integer upperInclusive = upper - strictUpper;
+      const Integer lowerInclusive = -negativeLower + strictLower;
+      lo[k] = std::max( lo[k], lowerInclusive );
+      hi[k] = std::min( hi[k], upperInclusive );
+      if ( hi[k] < lo[k] ) return 0;
+    }
+  const Integer axialHi = hi[a];
+  hi[a] = lo[a];
+  const Domain projected( lo, hi );
+  std::size_t count = 0;
+  for ( const auto& p : projected )
+    {
+      const auto interval = section<Strict>( p, a, lo[a], axialHi, 2 * dimension );
+      detail::addPolytopeCount( count, interval.first, interval.second );
+    }
+  return count;
 }
 
 //-----------------------------------------------------------------------------
@@ -229,18 +240,7 @@ std::size_t
 DGtal::BoundedLatticePolytopeCounter<TSpace>::
 countAlongAxis( Dimension a ) const
 {
-  ASSERT( myPolytope != nullptr );
-  Point lo = myLower;
-  Point hi = myUpper;
-  hi[ a ]  = lo[ a ];
-  Domain D( lo, hi );
-  std::size_t nb = 0;
-  for ( auto&& p : D )
-    {
-      auto I = intersectionIntervalAlongAxis( p, a );
-      detail::addPolytopeCount( nb, I.first, I.second );
-    }
-  return nb;
+  return countSections<false>( a );
 }
 
 //-----------------------------------------------------------------------------
@@ -249,18 +249,7 @@ std::size_t
 DGtal::BoundedLatticePolytopeCounter<TSpace>::
 countInteriorAlongAxis( Dimension a ) const
 {
-  ASSERT( myPolytope != nullptr );
-  Point lo = myLower;
-  Point hi = myUpper;
-  hi[ a ]  = lo[ a ];
-  Domain D( lo, hi );
-  std::size_t nb = 0;
-  for ( auto&& p : D )
-    {
-      auto I = interiorIntersectionIntervalAlongAxis( p, a );
-      detail::addPolytopeCount( nb, I.first, I.second );
-    }
-  return nb;
+  return countSections<true>( a );
 }
 
 //-----------------------------------------------------------------------------

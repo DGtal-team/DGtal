@@ -435,7 +435,8 @@ namespace DGtal
      * @param p any point inside the domain of this polytope.
      * @return 'true' if and only if \a p is inside this polytope.
      *
-     * @note Slightly faster than isInside.
+     * @note The domain is a closed bounding box. Membership still checks
+     * strict or tightened axial half-spaces.
      */
     bool isDomainPointInside( const Point& p ) const;
 
@@ -633,8 +634,8 @@ namespace DGtal
      *
      * @note `count() <= countInterior() + countBoundary()` with
      * equality when the polytope is closed.
-     * @throws std::overflow_error if counting the closure or the interior
-     * exceeds std::size_t.
+     * @note Accumulates the difference between closure and interior on each line.
+     * @throws std::overflow_error if the boundary count exceeds std::size_t.
      */
     std::size_t countBoundary() const;
 

@@ -204,6 +204,17 @@ namespace DGtal
     Point upperBound() const { return myUpper; }
 
 
+  private:
+    /// Computes a section clipped to [lo, hi], starting at constraint first.
+    template <bool Strict>
+    Interval section( Point p, Dimension axis, const Integer& lo,
+                      const Integer& hi, std::size_t first ) const;
+
+    /// Counts sections after folding the axial half-spaces into the scan bounds.
+    template <bool Strict>
+    std::size_t countSections( Dimension axis ) const;
+
+  public:
     // --------------------------- protected data -----------------------------------
     /// The associated polytope.
     const Polytope* myPolytope;
