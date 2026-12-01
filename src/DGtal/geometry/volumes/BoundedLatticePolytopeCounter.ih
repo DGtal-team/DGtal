@@ -29,7 +29,67 @@
 
 //////////////////////////////////////////////////////////////////////////////
 #include <cstdlib>
+#include <limits>
+#include <stdexcept>
+#include <type_traits>
 //////////////////////////////////////////////////////////////////////////////
+
+namespace DGtal::detail
+{
+  // With ordered endpoints, unsigned subtraction gives the exact span of
+  // native integers, including a section crossing zero.
+  template <typename Integer>
+  auto polytopeSpan( const Integer& lo, const Integer& hi )
+  {
+    if constexpr ( std::is_integral_v<Integer> )
+      {
+        using Unsigned = std::make_unsigned_t<Integer>;
+        return static_cast<Unsigned>( static_cast<Unsigned>( hi )
+                                      - static_cast<Unsigned>( lo ) );
+      }
+    else return Integer( hi - lo );
+  }
+
+  // The caller has already checked that the nonnegative value fits.
+  template <typename Integer>
+  std::size_t polytopeCountToSize( const Integer& value )
+  {
+    if constexpr ( requires { static_cast<std::size_t>( value ); } )
+      return static_cast<std::size_t>( value );
+    else
+      {
+        // GMP's C++ integer has no explicit conversion to size_t.
+        Integer bits = value;
+        std::size_t result = 0;
+        for ( std::size_t bit = 1; bits != 0; bit <<= 1 )
+          {
+            if ( bits % 2 != 0 ) result |= bit;
+            bits /= 2;
+          }
+        return result;
+      }
+  }
+
+  template <typename Integer>
+  void addPolytopeCount( std::size_t& total, const Integer& lo,
+                         const Integer& hi, bool inclusive = false )
+  {
+    const auto span = polytopeSpan( lo, hi );
+    const auto remaining = std::numeric_limits<std::size_t>::max() - total;
+    // For closed intervals reserve one additional count without evaluating
+    // span + 1 in the coordinate type.
+    if ( span > remaining || ( inclusive && span == remaining ) )
+      throw std::overflow_error( "lattice point count exceeds std::size_t" );
+    total += polytopeCountToSize( span ) + static_cast<std::size_t>( inclusive );
+  }
+
+  inline void incrementPolytopeCount( std::size_t& total )
+  {
+    if ( total == std::numeric_limits<std::size_t>::max() )
+      throw std::overflow_error( "lattice point count exceeds std::size_t" );
+    ++total;
+  }
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // IMPLEMENTATION of inline methods.
@@ -165,7 +225,7 @@ interiorIntersectionIntervalAlongAxis( Point p, Dimension a ) const
 
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytopeCounter<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytopeCounter<TSpace>::
 countAlongAxis( Dimension a ) const
 {
@@ -174,18 +234,18 @@ countAlongAxis( Dimension a ) const
   Point hi = myUpper;
   hi[ a ]  = lo[ a ];
   Domain D( lo, hi );
-  Integer nb = 0;
+  std::size_t nb = 0;
   for ( auto&& p : D )
     {
       auto I = intersectionIntervalAlongAxis( p, a );
-      nb    += I.second - I.first;
+      detail::addPolytopeCount( nb, I.first, I.second );
     }
   return nb;
 }
 
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytopeCounter<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytopeCounter<TSpace>::
 countInteriorAlongAxis( Dimension a ) const
 {
@@ -194,11 +254,11 @@ countInteriorAlongAxis( Dimension a ) const
   Point hi = myUpper;
   hi[ a ]  = lo[ a ];
   Domain D( lo, hi );
-  Integer nb = 0;
+  std::size_t nb = 0;
   for ( auto&& p : D )
     {
       auto I = interiorIntersectionIntervalAlongAxis( p, a );
-      nb    += I.second - I.first;
+      detail::addPolytopeCount( nb, I.first, I.second );
     }
   return nb;
 }
@@ -340,10 +400,10 @@ longestAxis( ) const
 {
   ASSERT( myPolytope != nullptr );
   Dimension b = 0;
-  auto b_size = myUpper[ 0 ] - myLower[ 0 ];
+  auto b_size = detail::polytopeSpan( myLower[ 0 ], myUpper[ 0 ] );
   for ( Dimension a = 1; a < dimension; a++ )
     {
-      const auto a_size = myUpper[ a ] - myLower[ a ];
+      const auto a_size = detail::polytopeSpan( myLower[ a ], myUpper[ a ] );
       if ( b_size < a_size ) { b = a; b_size = a_size; }
     }
   return b;

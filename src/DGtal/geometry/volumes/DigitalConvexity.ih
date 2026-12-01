@@ -308,6 +308,15 @@ makePolytope( const PointRange& X, bool make_minkowski_summable ) const
 
 //-----------------------------------------------------------------------------
 template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::LatticePolytope
+DGtal::DigitalConvexity<TKSpace>::
+makePolytope( const LatticeSet& X, bool make_minkowski_summable ) const
+{
+  return makePolytope( X.extremaAlongAxis(), make_minkowski_summable );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
 typename DGtal::DigitalConvexity<TKSpace>::PointRange
 DGtal::DigitalConvexity<TKSpace>::
 U( Dimension i, const PointRange& X ) const
@@ -330,7 +339,20 @@ is0Convex( const PointRange& X ) const
 {
   if ( X.empty() ) return true;
   const auto P = makePolytope( X );
-  return P.count() == (DGtal::BoundedLatticePolytope<DGtal::SpaceND<3>>::Integer)X.size();
+  return P.count() == X.size();
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+bool
+DGtal::DigitalConvexity<TKSpace>::
+is0Convex( const LatticeSet& X ) const
+{
+  if ( X.empty() ) return true;
+  const auto count = makePolytope( X ).count();
+  // The hull is unchanged by taking row extrema, but the cardinality test
+  // must include every input point, including those inside each row.
+  return count == X.size();
 }
 
 //-----------------------------------------------------------------------------
@@ -378,9 +400,22 @@ isFullyConvexFast( const PointRange& Z  ) const
 {
   if ( Z.size() <= 1 ) return true;
   LatticeSet C_Z( Z.cbegin(), Z.cend(), 0 );
-  const auto nb_cells = C_Z.starOfPoints().size();
-  const auto s = sizeStarCvxH( Z );
-  return s == (Integer)nb_cells;
+  return isFullyConvexFast( C_Z );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+bool
+DGtal::DigitalConvexity<TKSpace>::
+isFullyConvexFast( const LatticeSet& X ) const
+{
+  if ( X.empty() ) return true;
+  const auto nb_cells = X.starOfPoints().size();
+  const auto hullCells = sizeStarCvxH( X );
+  if constexpr ( std::is_integral_v<decltype(hullCells)> )
+    return std::cmp_equal( hullCells, nb_cells );
+  else
+    return hullCells == nb_cells;
 }
 
 //-----------------------------------------------------------------------------
@@ -394,15 +429,48 @@ ExtrCvxH( const PointRange& X ) const
       typedef typename detail::ConvexityHelperInternalInteger< Integer, true >::Type
         InternalInteger;
       return ConvexityHelper< dimension, Integer, InternalInteger >::
-        computeLatticePolytopeVertices( X, false, false );
+        computeConvexHullVertices( X, false );
     }
   else
     {
       typedef typename detail::ConvexityHelperInternalInteger< Integer, false >::Type
         InternalInteger;
       return ConvexityHelper< dimension, Integer, InternalInteger >::
-        computeLatticePolytopeVertices( X, false, false );
+        computeConvexHullVertices( X, false );
     }
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::PointRange
+DGtal::DigitalConvexity<TKSpace>::
+ExtrCvxH( const LatticeSet& X ) const
+{
+  if ( X.empty() ) return {};
+  return ExtrCvxH( X.extremaAlongAxis() );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::PointRange
+DGtal::DigitalConvexity<TKSpace>::
+sortedRowExtrema( const LatticeSet& X )
+{
+  auto extrema = X.extremaAlongAxis();
+  // Packed rows may use a different lexicographic order from Point::operator<.
+  std::sort( extrema.begin(), extrema.end() );
+  return extrema;
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::LatticeSet
+DGtal::DigitalConvexity<TKSpace>::
+StarCvxH( const LatticeSet& X, Dimension axis ) const
+{
+  if ( X.empty() ) return LatticeSet( axis < dimension ? axis : X.axis() );
+  // Adding the unit cube to the convex hull depends only on the hull.
+  return StarCvxH( sortedRowExtrema( X ), axis );
 }
 
 //-----------------------------------------------------------------------------
@@ -696,6 +764,16 @@ sizeStarCvxH( const PointRange& X ) const
 
 //-----------------------------------------------------------------------------
 template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::Integer
+DGtal::DigitalConvexity<TKSpace>::
+sizeStarCvxH( const LatticeSet& X ) const
+{
+  if ( X.empty() ) return 0;
+  return sizeStarCvxH( sortedRowExtrema( X ) );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
 typename DGtal::DigitalConvexity<TKSpace>::PointRange
 DGtal::DigitalConvexity<TKSpace>::
 Extr( const PointRange& C ) const
@@ -907,9 +985,8 @@ typename DGtal::DigitalConvexity<TKSpace>::PointRange
 DGtal::DigitalConvexity<TKSpace>::
 FC_LatticeSet( const PointRange& Z ) const
 {
-  const auto StarCvxZ     = StarCvxH( Z );
-  const auto SkelStarCvxZ = StarCvxZ.skeletonOfCells().toPointRange();
-  return Extr( SkelStarCvxZ );
+  if ( Z.empty() ) return {};
+  return ExtrSkel( StarCvxH( Z ) );
 }
 
 //-----------------------------------------------------------------------------
@@ -930,6 +1007,22 @@ FC( const PointRange& Z, EnvelopeAlgorithm algo ) const
 template <typename TKSpace>
 typename DGtal::DigitalConvexity<TKSpace>::PointRange
 DGtal::DigitalConvexity<TKSpace>::
+FC( const LatticeSet& Z, EnvelopeAlgorithm algo ) const
+{
+  if ( Z.empty() ) return {};
+  if ( algo == EnvelopeAlgorithm::DIRECT )
+    return FC_direct( sortedRowExtrema( Z ) );
+  if ( algo == EnvelopeAlgorithm::LATTICE_SET )
+    return ExtrSkel( StarCvxH( Z ) );
+  auto points = Z.toPointRange();
+  std::sort( points.begin(), points.end() );
+  return points;
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::PointRange
+DGtal::DigitalConvexity<TKSpace>::
 envelope( const PointRange& Z, EnvelopeAlgorithm algo ) const
 {
   myDepthLastFCE = 0;
@@ -943,6 +1036,22 @@ envelope( const PointRange& Z, EnvelopeAlgorithm algo ) const
   trace.error() << "[DigitalConvexity::envelope] Should never pass here."
                 << std::endl;
   return Z; // to avoid warnings.
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::PointRange
+DGtal::DigitalConvexity<TKSpace>::
+envelope( const LatticeSet& Z, EnvelopeAlgorithm algo ) const
+{
+  myDepthLastFCE = 0;
+  if ( Z.empty() ) return {};
+  auto next = FC( Z, algo );
+  // Stabilization is relative to the full input, not its hull generators.
+  if ( next.size() == Z.size() ) return next;
+  auto result = envelope( next, algo );
+  ++myDepthLastFCE;
+  return result;
 }
 
 //-----------------------------------------------------------------------------
@@ -1061,6 +1170,15 @@ isFullySubconvex( const LatticePolytope& P, const LatticeSet& StarX ) const
   const auto cells = C.getLatticeCells( StarX.axis() );
   LatticeSet StarP( cells, StarX.axis() );
   return StarX.includes( StarP );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+bool
+DGtal::DigitalConvexity<TKSpace>::
+isFullySubconvex( const LatticeSet& Y, const LatticeSet& StarX ) const
+{
+  return StarX.includes( StarCvxH( Y, StarX.axis() ) );
 }
 
 //-----------------------------------------------------------------------------

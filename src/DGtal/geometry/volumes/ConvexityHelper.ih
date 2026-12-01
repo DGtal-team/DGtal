@@ -406,7 +406,7 @@ computeDegeneratedConvexHullVertices
   if ( basis.size() == 1 )
     { // Polytope is a 1-dimensional straight segment (nD).
       // Find the two extremal points.
-      std::vector< Integer > alpha( input_points.size() );
+      std::vector< InternalInteger > alpha( input_points.size() );
       for ( std::size_t i = 0; i < input_points.size(); i++ )
         alpha[ i ] = basis[ 0 ].dot( input_points[ i ] - ref );
       Index a = 0, b = 0;

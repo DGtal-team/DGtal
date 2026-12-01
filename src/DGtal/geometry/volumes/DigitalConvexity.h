@@ -40,7 +40,10 @@
 
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
+#include <algorithm>
 #include <iostream>
+#include <type_traits>
+#include <utility>
 #include <list>
 #include <vector>
 #include <string>
@@ -379,6 +382,13 @@ namespace DGtal
     LatticePolytope makePolytope( const PointRange& X,
                                   bool make_minkowski_summable = false ) const;
 
+    /// Computes the convex hull using only the extrema of each packed row.
+    /// @param X the packed lattice points.
+    /// @param make_minkowski_summable whether to add constraints for axial sums.
+    /// @return the lattice polytope enclosing @a X.
+    LatticePolytope makePolytope( const LatticeSet& X,
+                                  bool make_minkowski_summable = false ) const;
+
     /// Performs the digital Minkowski sum of \a X along direction \a i
     /// @param i any valid dimension
     /// @param X any \b sorted range of digital points
@@ -395,6 +405,11 @@ namespace DGtal
     ///
     /// @return 'true' iff \a X is fully digitally convex.
     bool is0Convex( const PointRange& X ) const;
+
+    /// @param X the packed lattice points.
+    /// @return true if the lattice points of the convex hull are exactly @a X.
+    /// @throws std::overflow_error if the cardinality of @a X cannot be represented by its size_type.
+    bool is0Convex( const LatticeSet& X ) const;
 
     /// Tells if a given point range \a X is fully digitally
     /// convex. The test uses the morphological characterization of
@@ -424,6 +439,11 @@ namespace DGtal
     /// fully convex, (2) the dimension is high (>= 3 or 4).
     bool isFullyConvexFast( const PointRange& X ) const;
 
+    /// Tests full convexity using the stars of the packed set and its convex hull.
+    /// @param X the packed lattice points.
+    /// @return true if @a X is fully digitally convex.
+    bool isFullyConvexFast( const LatticeSet& X ) const;
+
     /// Tells if a given set of points Y is digitally fully subconvex to
     /// some lattice set \a Star_X, i.e. the cell cover of some set X
     /// represented by lattice points.
@@ -437,6 +457,11 @@ namespace DGtal
     /// generic since the two other methods require a Minkowski
     /// summable polytope, i.e. `P.canBeSummed() == true`.
     bool isFullySubconvex( const PointRange& Y, const LatticeSet& StarX ) const;
+
+    /// @param Y the packed lattice points to test.
+    /// @param StarX the reference complex of Khalimsky cells.
+    /// @return true if the star of the convex hull of @a Y is included in @a StarX.
+    bool isFullySubconvex( const LatticeSet& Y, const LatticeSet& StarX ) const;
 
 
     /// Tells if the non-degenerated 3D triangle a,b,c is digitally
@@ -575,6 +600,13 @@ namespace DGtal
       return makePolytope( X );
     }
 
+    /// @param X the packed lattice points.
+    /// @return the convex hull of @a X.
+    LatticePolytope CvxH( const LatticeSet& X ) const
+    {
+      return makePolytope( X );
+    }
+
     /// Given a range of distinct points \a X, computes the vertices
     /// of the tightiest polytope that enclosed it.
     ///
@@ -586,6 +618,11 @@ namespace DGtal
     /// hulls. It can handle not full dimensional convex hull up to
     /// dimension 3 included.
     PointRange ExtrCvxH( const PointRange& X ) const;
+
+    /// @param X the packed lattice points.
+    /// @return the vertices of the convex hull of @a X, with the same
+    /// dimensional support as the overload for point ranges.
+    PointRange ExtrCvxH( const LatticeSet& X ) const;
 
     /// Builds the cell complex Star(CvxH(X)) for X a digital set,
     /// represented as a lattice set (stacked row representation).
@@ -604,6 +641,12 @@ namespace DGtal
     /// compare or make operations with several lattice sets. They
     /// must indeed have the same axis.
     LatticeSet StarCvxH( const PointRange& X,
+                         Dimension axis = dimension ) const;
+
+    /// @param X the packed lattice points.
+    /// @param axis the output packing axis, or dimension to choose it automatically.
+    /// @return the Khalimsky cells touching the convex hull of @a X.
+    LatticeSet StarCvxH( const LatticeSet& X,
                          Dimension axis = dimension ) const;
 
     /// Builds the cell complex `Star(CvxH({a,b,c}))` for `a,b,c` a
@@ -663,6 +706,10 @@ namespace DGtal
     /// @return the number of cells touching the convex hull of X,
     /// represented as lattice points with Khalimsky coordinates.
     Integer sizeStarCvxH( const PointRange& X ) const;
+
+    /// @param X the packed lattice points.
+    /// @return the number of Khalimsky cells touching the convex hull of @a X.
+    Integer sizeStarCvxH( const LatticeSet& X ) const;
 
     /// Builds the cell complex Star(X) for X a digital set,
     /// represented as a lattice set (stacked row representation).
@@ -827,6 +874,13 @@ namespace DGtal
     FC( const PointRange& Z,
         EnvelopeAlgorithm algo = EnvelopeAlgorithm::DIRECT ) const;
 
+    /// Applies one fully convex envelope iteration using the packed row extrema.
+    /// @param Z the packed lattice points.
+    /// @param algo the chosen method of computation.
+    /// @return FC(Z) in natural point order.
+    PointRange FC( const LatticeSet& Z,
+                   EnvelopeAlgorithm algo = EnvelopeAlgorithm::DIRECT ) const;
+
     /// Computes the fully convex envelope of \a Z,
     /// i.e. \f$ FC^*(Z):=FC(FC( \ldots FC(Z) \ldots )) \f$, for \a Z a range of
     /// points, until stabilization of the iterative process.
@@ -841,6 +895,13 @@ namespace DGtal
     PointRange
     envelope( const PointRange& Z,
               EnvelopeAlgorithm algo = EnvelopeAlgorithm::DIRECT ) const;
+
+    /// Computes the fully convex envelope of packed lattice points.
+    /// @param Z the packed lattice points.
+    /// @param algo the chosen method of computation.
+    /// @return the fully convex envelope of @a Z in natural point order.
+    PointRange envelope( const LatticeSet& Z,
+                         EnvelopeAlgorithm algo = EnvelopeAlgorithm::DIRECT ) const;
 
     /// Computes the fully convex envelope of \a Z relative to fully
     /// convex digital set \a Y, i.e. \f$ FC^*_Y(Z):=FC_Y(FC_Y( \ldots
@@ -1060,6 +1121,10 @@ namespace DGtal
 
     // ------------------------- Internals ------------------------------------
   private:
+
+    /// @param X the packed lattice points.
+    /// @return the row extrema in natural point order, as required by U().
+    static PointRange sortedRowExtrema( const LatticeSet& X );
 
     /// Computes `FC(Z):=Extr(Skel(Star(CvxH(Z))))`, for \a Z a range of points
     /// @param Z any range of points (must be sorted).

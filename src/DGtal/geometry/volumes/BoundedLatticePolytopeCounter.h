@@ -41,6 +41,7 @@
 
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
+#include <cstddef>
 #include <iostream>
 #include <map>
 #include "DGtal/kernel/IntegralIntervals.h"
@@ -137,7 +138,8 @@ namespace DGtal
     /// is the one that minimizes the projected area of the polytope
     /// along this axis.
     /// @see longestAxis
-    Integer countAlongAxis( Dimension a ) const;
+    /// @throws std::overflow_error if the count does not fit in std::size_t.
+    std::size_t countAlongAxis( Dimension a ) const;
 
     /// @param a any axis with 0 <= a < d, where d is the dimension of the space.
     /// @return the number of lattice point strictly inside the current polytope.
@@ -147,7 +149,8 @@ namespace DGtal
     /// is the one that minimizes the projected area of the polytope
     /// along this axis.
     /// @see longestAxis
-    Integer countInteriorAlongAxis( Dimension a ) const;
+    /// @throws std::overflow_error if the count does not fit in std::size_t.
+    std::size_t countInteriorAlongAxis( Dimension a ) const;
 
     /// @param[out] pts the range of lattice points that are inside this polytope.
     /// @param a any axis with 0 <= a < d, where d is the dimension of the space.
