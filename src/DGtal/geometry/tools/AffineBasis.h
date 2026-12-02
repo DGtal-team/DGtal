@@ -40,6 +40,9 @@
 
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
+#include <cmath>
+#include <limits>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 #include "DGtal/base/Common.h"
@@ -146,6 +149,7 @@ namespace DGtal
 
     /// Constructor from points.
     ///
+    /// An empty range produces an invalid basis.
     /// @param[in] points the range of points belonging to the affine space.
     ///
     /// @param[in] type if Type::ECHELON_REDUCED or
@@ -167,11 +171,12 @@ namespace DGtal
                  const double tolerance = 1e-12 )
       : epsilon( tolerance )
     {
-      if ( points.size() == 0 ) return;
-      first  = Affine::transform( points[ 0 ] );
-      std::vector< TInputPoint > basis( points.size() - 1 );
-      for ( std::size_t i = 0; i < basis.size(); i++ )
-        basis[ i ] = ( points[ i+1 ] - first );
+      if ( points.empty() ) return;
+      first = Affine::transform( points.front() );
+      Points basis( points.size() - 1 );
+      // Form differences in the basis coordinate type.
+      for ( std::size_t i = 0; i < basis.size(); ++i )
+        basis[ i ] = Affine::transform( points[ i+1 ] ) - first;
       initBasis( basis );
       reduce( type, delta );
     }
@@ -294,15 +299,11 @@ namespace DGtal
 
     /// @param[in] other an other affine basis
     ///
-    /// @return 'true' if and only if every vector of 'this' basis is
-    /// parallel to every vector of the \a other given basis.
+    /// @return true if the two bases span the same direction space.
+    /// @pre Both bases are valid.
     bool isParallel( const Self& other ) const
     {
       if ( dimension() != other.dimension() ) return false;
-      if ( ( _type != Type::ECHELON_REDUCED )
-           && ( _type != Type::SHORTEST_ECHELON_REDUCED ) )
-        trace.error() << "[AffineBasis::isParallel] Requires type=*_ECHELON_REDUCED\n"
-                      << " type=" << reductionTypeName() << "\n" ;
       for ( const auto& b : other.second )
         if ( ! isParallel( b ) ) return false;
       return true;
@@ -313,6 +314,7 @@ namespace DGtal
     /// @return its rational coordinates `L/d` as a pair `(d, L)` in
     /// this affine basis, where `L` is a lattice vector and `d` is
     /// the common denominator for the components of `L`.
+    /// @pre This basis is valid.
     std::pair< Scalar, Point > rationalCoordinates( const Point& p ) const
     {
       const auto [d, lambda, remainder] = decompose( p );
@@ -323,20 +325,22 @@ namespace DGtal
     ///
     /// @return 'true' if and only if the point belongs to the affine
     /// space spanned by 'this'.
+    /// @pre This basis is valid.
     bool isOnAffineSpace( const Point& p ) const
     {
       const auto [d, lambda, r] = decompose( p );
-      return ! Affine::ScalarOps::isNonZero( r.normInfinity(), epsilon );
+      return isZeroResidual( p - first, d, lambda, r );
     }
 
     /// @param[in] w any lattice vector
     ///
     /// @return 'true' if and only if the vector w is parallel to the
     /// affine space spanned by 'this'.
+    /// @pre This basis is valid.
     bool isParallel( const Point& w ) const
     {
       const auto [d, lambda, r] = decomposeVector( w );
-      return ! Affine::ScalarOps::isNonZero( r.normInfinity(), epsilon );
+      return isZeroResidual( w, d, lambda, r );
     }
 
     /// Given (d, lambda, r), recompose the point `p` such that `d *
@@ -398,6 +402,7 @@ namespace DGtal
     /// @return (d,l,r) where d is a scalar, l/d are the rational
     /// coordinates of (p-o) in the basis, r is the remainder vector if p
     /// does not belong to the affine space.
+    /// @pre This basis is valid.
     std::tuple< Scalar, Point, Point > decompose( const Point& p ) const
     {
       return decomposeVector( p - first );
@@ -411,46 +416,67 @@ namespace DGtal
     /// @return (d,l,r) where d is a scalar, l/d are the rational
     /// coordinates of w in the basis, r is the remainder vector if w
     /// does not belong to the affine space.
+    /// @throws std::logic_error if the basis is invalid or a pivot vanishes.
     std::tuple< Scalar, Point, Point > decomposeVector( Point w ) const
     {
+      if ( ! isValid() )
+        throw std::logic_error( "AffineBasis: invalid basis" );
+      if ( _type == Type::LLL_REDUCED ) return decomposeLLL( w );
       Point r;
       Scalar alphas = 1;
       for ( auto i = 0; i < second.size(); i++ )
         {
           std::pair< Scalar, Scalar > c
             = Affine::reduceVector( w, second[ i ], i, epsilon );
+          if ( c.first == Scalar( 0 ) )
+            throw std::logic_error( "AffineBasis: zero pivot multiplier" );
           for ( auto j = 0; j < i; j++ )
             r[ j ] *= c.first;
           r[ i ]  = c.second;
           alphas *= c.first;
         }
+      if ( alphas == Scalar( 0 ) )
+        throw std::logic_error( "AffineBasis: zero decomposition denominator" );
       return alphas >= 0
         ? std::make_tuple(  alphas,  r,  w )
         : std::make_tuple( -alphas, -r, -w );
     }
 
     /// Projects the range of points \a input onto the affine basis
-    /// and outputs it in \a result. A consistent choice for
-    /// ProjectedPoint is to match the affine dimension.
+    /// and outputs it in \a result. ProjectedPoint must match the affine
+    /// dimension, and all input points must belong to this affine space.
     ///
     /// @tparam ProjectedPoint a type of point that matches the affine dimension.
     ///
     /// @param[out] result the range of projected points.
     /// @param[in]  input  the range of input points
     ///
-    /// @return the maximum dilation of projected rational coordinates
-    /// that was used to create integer coordinates.
+    /// @return the common dilation (LCM of the computed denominators)
+    /// for the input points in integer arithmetic, and 1 in real arithmetic.
+    /// A factor of 1 only describes the input points and does not certify
+    /// that this basis generates all lattice points of the affine space.
+    /// @throws std::invalid_argument if the output dimension is wrong or
+    /// an input point is outside the affine space.
+    /// @throws std::logic_error if the basis is invalid.
     template <typename ProjectedPoint>
     Scalar projectPoints( std::vector< ProjectedPoint >& result,
                           const Points& input )
     {
+      if ( ! isValid() )
+        throw std::logic_error( "AffineBasis: invalid basis" );
+      if ( ProjectedPoint::dimension != dimension() )
+        throw std::invalid_argument( "AffineBasis: projection dimension must equal the rank" );
       Scalar lcm = 1;
       std::vector< Scalar > denoms ( input.size() );
       std::vector< Point >  lambdas( input.size() );
       Point  r;
       // get points rational coordinates.
       for ( std::size_t i = 0; i < input.size(); i++ )
-        std::tie( denoms[ i ], lambdas[ i ], r ) = decompose( input[ i ] );
+        {
+          std::tie( denoms[ i ], lambdas[ i ], r ) = decompose( input[ i ] );
+          if ( ! isZeroResidual( input[ i ] - first, denoms[ i ], lambdas[ i ], r ) )
+            throw std::invalid_argument( "AffineBasis: point outside the affine space" );
+        }
       // compute ppcm
       for ( std::size_t i = 0; i < denoms.size(); i++ )
         {
@@ -541,7 +567,7 @@ namespace DGtal
     Point  first;  ///< the origin of the affine basis
     Points second; ///< the vector basis
     double epsilon {1e-12};///< the accepted value below which a floating-point number is 0.
-    AffineBasis::Type _type; ///< the type of reduction of the basis.
+    AffineBasis::Type _type { Type::INVALID }; ///< the type of reduction of the basis.
     /// @}
 
     // ----------------------- protected services --------------------------
@@ -555,6 +581,60 @@ namespace DGtal
     {
       for ( auto& v : second )
         v = Affine::simplifiedVector( v );
+    }
+
+    /// Tests the residual with an absolute geometric tolerance and a
+    /// floating-point allowance scaled to the terms in the reconstruction.
+    bool isZeroResidual( const Point& w, const Scalar& d,
+                         const Point& lambda, const Point& residual ) const
+    {
+      if constexpr ( std::is_floating_point<Scalar>::value )
+        {
+          using std::abs;
+          const Scalar roundoff = std::numeric_limits<Scalar>::epsilon()
+            * Scalar( 16 * ( second.size() + 1 ) );
+          for ( std::size_t k = 0; k < Point::dimension; ++k )
+            {
+              Scalar scale = abs( w[ k ] );
+              for ( std::size_t i = 0; i < second.size(); ++i )
+                scale += abs( ( lambda[ i ] / d ) * second[ i ][ k ] );
+              if ( ! ( abs( residual[ k ] / d ) <= epsilon + roundoff * scale ) )
+                return false;
+            }
+          return true;
+        }
+      else
+        return ! Affine::hasNonZeroComponent( residual, epsilon );
+    }
+
+    /// Eliminates a copy of the LLL basis while tracking each row as a
+    /// combination of the original vectors. The returned coordinates
+    /// therefore refer to the original LLL basis.
+    std::tuple< Scalar, Point, Point > decomposeLLL( Point w ) const
+    {
+      Points rows = second;
+      Points combinations( rows.size() );
+      for ( std::size_t i = 0; i < rows.size(); ++i )
+        combinations[ i ] = Point::base( i );
+      Point lambda = Point::zero;
+      Scalar denominator = 1;
+      for ( std::size_t i = 0; i < rows.size(); ++i )
+        {
+          // Earlier pivot coordinates are zero in all remaining rows.
+          for ( std::size_t j = i + 1; j < rows.size(); ++j )
+            {
+              const auto [ a, b ] = Affine::reduceVector( rows[ j ], rows[ i ], epsilon );
+              if ( a == Scalar( 0 ) )
+                throw std::logic_error( "AffineBasis: zero LLL pivot" );
+              combinations[ j ] = a * combinations[ j ] - b * combinations[ i ];
+            }
+          const auto [ a, b ] = Affine::reduceVector( w, rows[ i ], epsilon );
+          if ( a == Scalar( 0 ) )
+            throw std::logic_error( "AffineBasis: zero LLL pivot" );
+          lambda = a * lambda + b * combinations[ i ];
+          denominator *= a;
+        }
+      return { denominator, lambda, w };
     }
 
     /// Reduces the basis so that each basis vector is normalized,

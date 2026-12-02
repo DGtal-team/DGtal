@@ -205,12 +205,38 @@ namespace DGtal
 
 
   private:
-    /// Computes a section clipped to [lo, hi], starting at constraint first.
+    /// Computes the lattice section of a line within the closed axial range
+    /// `[lo, hi]`.
+    /// @tparam Strict if true, treats every half-space as strict. Otherwise,
+    /// respects the strictness flag of each half-space.
+    /// @param p a point specifying the transverse coordinates of the line.
+    /// @param axis the direction of the line, in `[0, dimension)`.
+    /// @param lo the inclusive lower coordinate along @a axis.
+    /// @param hi the inclusive upper coordinate along @a axis.
+    /// @param first the index of the first half-space to test.
+    /// @pre The counter is associated with a polytope, and @a lo and @a hi
+    /// bound a nonempty interval within the stored box on @a axis.
+    /// @pre Every half-space preceding @a first already holds on the
+    /// candidate section, with the strictness selected by @a Strict.
+    /// @pre The exclusive upper bound `hi + 1` is representable in Integer.
+    /// @return the half-open interval of admissible coordinates, or `[0, 0)`
+    /// if the section is empty.
     template <bool Strict>
     Interval section( Point p, Dimension axis, const Integer& lo,
                       const Integer& hi, std::size_t first ) const;
 
-    /// Counts sections after folding the axial half-spaces into the scan bounds.
+    /// Counts lattice points by intersecting the polytope with lines
+    /// parallel to @a axis.
+    /// @tparam Strict if true, counts only interior points. Otherwise,
+    /// counts points satisfying the polytope's original half-spaces.
+    /// @param axis the direction of the lines, in `[0, dimension)`.
+    /// @pre The counter is associated with a polytope whose first
+    /// `2 * dimension` constraints are the positive and negative axial
+    /// half-spaces, in that order for each coordinate.
+    /// @return the total number of lattice points satisfying the constraints.
+    /// @throws std::overflow_error if the count does not fit in std::size_t.
+    /// @note The axial half-spaces restrict the scan box before the first
+    /// line is visited. Only the remaining constraints are tested per line.
     template <bool Strict>
     std::size_t countSections( Dimension axis ) const;
 
