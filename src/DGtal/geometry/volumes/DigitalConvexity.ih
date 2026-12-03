@@ -28,6 +28,7 @@
 
 
 //////////////////////////////////////////////////////////////////////////////
+#include <array>
 #include <cstdlib>
 #include "DGtal/geometry/volumes/ConvexityHelper.h"
 //////////////////////////////////////////////////////////////////////////////
@@ -312,7 +313,20 @@ typename DGtal::DigitalConvexity<TKSpace>::LatticePolytope
 DGtal::DigitalConvexity<TKSpace>::
 makePolytope( const LatticeSet& X, bool make_minkowski_summable ) const
 {
-  return makePolytope( X.extremaAlongAxis(), make_minkowski_summable );
+  if ( mySafe )
+    {
+      typedef typename detail::ConvexityHelperInternalInteger< Integer, true >::Type
+        InternalInteger;
+      return ConvexityHelper< dimension, Integer, InternalInteger >::
+        computeLatticePolytope( X, make_minkowski_summable );
+    }
+  else
+    {
+      typedef typename detail::ConvexityHelperInternalInteger< Integer, false >::Type
+        InternalInteger;
+      return ConvexityHelper< dimension, Integer, InternalInteger >::
+        computeLatticePolytope( X, make_minkowski_summable );
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -339,7 +353,7 @@ is0Convex( const PointRange& X ) const
 {
   if ( X.empty() ) return true;
   const auto P = makePolytope( X );
-  return P.count() == (DGtal::BoundedLatticePolytope<DGtal::SpaceND<3>>::Integer)X.size();
+  return P.count() == X.size();
 }
 
 //-----------------------------------------------------------------------------
@@ -352,10 +366,7 @@ is0Convex( const LatticeSet& X ) const
   const auto count = makePolytope( X ).count();
   // The hull is unchanged by taking row extrema, but the cardinality test
   // must include every input point, including those inside each row.
-  if constexpr ( std::is_integral_v<decltype(count)> )
-    return std::cmp_equal( count, X.size() );
-  else
-    return count == X.size();
+  return count == X.size();
 }
 
 //-----------------------------------------------------------------------------
@@ -449,8 +460,20 @@ typename DGtal::DigitalConvexity<TKSpace>::PointRange
 DGtal::DigitalConvexity<TKSpace>::
 ExtrCvxH( const LatticeSet& X ) const
 {
-  if ( X.empty() ) return {};
-  return ExtrCvxH( X.extremaAlongAxis() );
+  if ( mySafe )
+    {
+      typedef typename detail::ConvexityHelperInternalInteger< Integer, true >::Type
+        InternalInteger;
+      return ConvexityHelper< dimension, Integer, InternalInteger >::
+        computeConvexHullVertices( X );
+    }
+  else
+    {
+      typedef typename detail::ConvexityHelperInternalInteger< Integer, false >::Type
+        InternalInteger;
+      return ConvexityHelper< dimension, Integer, InternalInteger >::
+        computeConvexHullVertices( X );
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -1127,16 +1150,73 @@ bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullyConvex( const LatticePolytope& P ) const
 {
-  auto S = insidePoints( P );
-  if ( S.size() <= 1 ) return true;
-  for ( Dimension k = 1; k < KSpace::dimension; ++ k )
+  return isFullyConvexOnGrid( P );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+template <typename TPolytope>
+bool
+DGtal::DigitalConvexity<TKSpace>::
+isFullyConvexOnGrid( const TPolytope& P ) const
+{
+  if constexpr ( dimension <= 1 ) return true;
+  constexpr bool checkInclusion = std::is_same_v<TPolytope, RationalPolytope>;
+  const auto points = P.getLatticeSet();
+  if ( points.size() <= 1 ) return true;
+
+  // The packed star is computed in the ambient grid. Near the boundary,
+  // CellGeometry clips cofaces, and periodic axes may identify cofaces.
+  bool ambientStar = !myK.isAnyDimensionPeriodic();
+  const auto& box = P.getDomain();
+  for ( Dimension k = 0; k < dimension && ambientStar; ++k )
+    ambientStar = myK.lowerBound()[k] < box.lowerBound()[k]
+                  && box.upperBound()[k] < myK.upperBound()[k];
+  if ( !ambientStar )
     {
-      auto touched_cells     = makeCellCover( S.begin(), S.end(), k, k );
-      auto intersected_cells = makeCellCover( P, k, k );
-      if ( ( intersected_cells.nbCells() != touched_cells.nbCells() ) )
-        // JOL: number should be enough
-        // || ( ! intersected_cells.subset( touched_cells ) ) )
-        return false;
+      for ( Dimension k = 1; k < dimension; ++k )
+        {
+          const auto touched = makeCellCover( points.begin(), points.end(), k, k );
+          const auto intersected = makeCellCover( P, k, k );
+          if ( intersected.nbCells() != touched.nbCells() ) return false;
+          if constexpr ( checkInclusion )
+            if ( !intersected.subset( touched ) ) return false;
+        }
+      return true;
+    }
+
+  const auto star = points.starOfPoints();
+  const auto axis = star.axis();
+  std::array<std::size_t, dimension + 1> touchedCounts{};
+  const Integer zero = 0;
+  for ( const auto& [key, row] : star.data() )
+    {
+      Dimension transverseDimension = 0;
+      for ( Dimension k = 0; k < dimension; ++k )
+        if ( k != axis && key[k] % 2 != 0 ) ++transverseDimension;
+
+      for ( const auto& [lo, hi] : row.data() )
+        {
+          // Each pair contributes one even and one odd coordinate.
+          // An unpaired coordinate has the parity of the first endpoint.
+          const auto span = detail::polytopeSpan( lo, hi );
+          const Integer pairs = span / 2;
+          const bool evenFirst = lo % 2 == 0;
+          const bool equalCounts = span % 2 != 0;
+          detail::addPolytopeCount( touchedCounts[transverseDimension],
+                                    zero, pairs, equalCounts || evenFirst );
+          detail::addPolytopeCount( touchedCounts[transverseDimension + 1],
+                                    zero, pairs, equalCounts || !evenFirst );
+        }
+    }
+
+  for ( Dimension k = 1; k < dimension; ++k )
+    {
+      const auto intersected = makeCellCover( P, k, k );
+      if ( intersected.nbCells() != touchedCounts[k] ) return false;
+      if constexpr ( checkInclusion )
+        for ( const auto& cell : intersected.getKPoints( k ) )
+          if ( !star.contains( cell ) ) return false;
     }
   return true;
 }
@@ -1356,18 +1436,7 @@ bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullyConvex( const RationalPolytope& P ) const
 {
-  auto Q = P.denominator() * P;
-  auto S = insidePoints( Q );
-  if ( S.size() <= 1 ) return true;
-  for ( Dimension k = 1; k < KSpace::dimension; ++ k )
-    {
-      auto touched_cells     = makeCellCover( S.begin(), S.end(), k, k );
-      auto intersected_cells = makeCellCover( Q, k, k );
-      if ( ( intersected_cells.nbCells() != touched_cells.nbCells() )
-           || ( ! intersected_cells.subset( touched_cells ) ) )
-        return false;
-    }
-  return true;
+  return isFullyConvexOnGrid( P.denominator() * P );
 }
 
 //-----------------------------------------------------------------------------

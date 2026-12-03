@@ -1308,3 +1308,46 @@ SCENARIO( "Fully convex envelopes agree on the same 3D input", "[envelope][3d]" 
       REQUIRE( dconv.envelope( packed, DConvexity::EnvelopeAlgorithm::DIRECT ) == direct );
     }
 }
+
+SCENARIO( "Full convexity of polytopes agrees with explicit cell covers",
+          "[digital_convexity][polytope]" )
+{
+  using KSpace = KhalimskySpaceND<3, int>;
+  using Convexity = DigitalConvexity<KSpace>;
+  using Point = KSpace::Point;
+  using Lattice = Convexity::LatticePolytope;
+  using Rational = Convexity::RationalPolytope;
+
+  const Convexity padded( Point( -9, -9, -9 ), Point( 9, 9, 9 ) );
+  const Convexity tight( Point( -3, -2, -1 ), Point( 4, 4, 4 ) );
+  const auto reference = []<typename Polytope>( const Convexity& convexity,
+                                               const Polytope& polytope )
+    {
+      const auto points = convexity.insidePoints( polytope );
+      if ( points.size() <= 1 ) return true;
+      for ( Dimension k = 1; k < 3; ++k )
+        {
+          const auto touched = convexity.makeCellCover( points.begin(), points.end(), k, k );
+          const auto intersected = convexity.makeCellCover( polytope, k, k );
+          if ( touched.nbCells() != intersected.nbCells() ) return false;
+          if constexpr ( std::is_same_v<Polytope, Rational> )
+            if ( !intersected.subset( touched ) ) return false;
+        }
+      return true;
+    };
+  const Lattice tetra{ Point( -3, -2, -1 ), Point( 2, -2, -1 ),
+                      Point( -3, 0, -1 ), Point( -3, -2, 1 ) };
+  const Lattice edge{ Point( -3, -2, 0 ), Point( 1, -2, 0 ) };
+  const Rational rational{ Point( 2, 2, 2 ), Point( -3, -2, -1 ),
+                           Point( 2, -2, -1 ), Point( -3, 0, -1 ),
+                           Point( -3, -2, 1 ) };
+  REQUIRE( rational.denominator() == 2 );
+  REQUIRE( padded.isFullyConvex( edge ) );
+  for ( const auto* convexity : { &padded, &tight } )
+    {
+      CHECK( convexity->isFullyConvex( tetra ) == reference( *convexity, tetra ) );
+      CHECK( convexity->isFullyConvex( edge ) == reference( *convexity, edge ) );
+      CHECK( convexity->isFullyConvex( rational )
+             == reference( *convexity, rational.denominator() * rational ) );
+    }
+}

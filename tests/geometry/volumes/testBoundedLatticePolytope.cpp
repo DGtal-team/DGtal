@@ -386,6 +386,25 @@ SCENARIO( "Strict cuts change membership while the boundary uses the closure",
   const Point shift( 1, -3 );
   std::vector<Point> expectedKhalimsky;
   for ( const auto& p : expected ) expectedKhalimsky.push_back( 2*p - shift );
+  for ( Dimension axis = 0; axis < 2; ++axis )
+    {
+      const auto packed = cut.getLatticeSet( axis );
+      CHECK( packed.axis() == axis );
+      CHECK( packed.size() == expected.size() );
+      auto unpacked = packed.toPointRange();
+      checkPoints( unpacked, expected );
+      for ( const auto& [key, row] : packed.data() )
+        {
+          CHECK( key[axis] == 0 );
+          CHECK( row.data().size() == 1 );
+        }
+    }
+  const auto packed = cut.getLatticeSet();
+  CHECK( packed.axis() == 0 );
+  auto unpacked = packed.toPointRange();
+  checkPoints( unpacked, expected );
+  CHECK_THROWS_AS( cut.getLatticeSet( 2 ), std::invalid_argument );
+
   cut.getKPoints( points, shift );
   checkPoints( points, expectedKhalimsky );
 

@@ -298,6 +298,25 @@ SCENARIO( "Rational polytope sections agree with pointwise half-space tests",
       CHECK( counter.countInteriorAlongAxis( axis ) == interior.size() );
       CHECK( counter.countBoundaryAlongAxis( axis ) == boundary.size() );
     }
+  auto sortedMembers = members;
+  std::sort( sortedMembers.begin(), sortedMembers.end() );
+  for ( Dimension axis = 0; axis < 2; ++axis )
+    {
+      const auto packed = p.getLatticeSet( axis );
+      CHECK( packed.axis() == axis );
+      CHECK( packed.size() == members.size() );
+      auto unpacked = packed.toPointRange();
+      std::sort( unpacked.begin(), unpacked.end() );
+      CHECK( unpacked == sortedMembers );
+      for ( const auto& [key, row] : packed.data() )
+        {
+          CHECK( key[axis] == 0 );
+          CHECK( row.data().size() == 1 );
+        }
+    }
+  CHECK( p.getLatticeSet().axis() == 0 );
+  CHECK_THROWS_AS( p.getLatticeSet( 2 ), std::invalid_argument );
+
   CHECK( p.count() == members.size() );
   CHECK( p.countInterior() == interior.size() );
   CHECK( p.countBoundary() == boundary.size() );
@@ -335,6 +354,10 @@ SCENARIO( "Rational bounding intervals may contain no lattice points",
                         halfSpaces.begin(), halfSpaces.end() );
       REQUIRE( p.isValid() );
       CHECK( p.getLatticeDomain().isEmpty() );
+      CHECK( p.getLatticeSet().empty() );
+      const auto packed = p.getLatticeSet( 1 );
+      CHECK( packed.empty() );
+      CHECK( packed.axis() == 1 );
       CHECK( p.count() == 0 );
       CHECK( p.countInterior() == 0 );
       CHECK( p.countBoundary() == 0 );

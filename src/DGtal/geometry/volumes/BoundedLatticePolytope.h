@@ -46,6 +46,7 @@
 #include <vector>
 #include <string>
 #include "DGtal/base/Common.h"
+#include "DGtal/kernel/LatticeSetByIntervals.h"
 #include "DGtal/kernel/CSpace.h"
 #include "DGtal/kernel/domains/HyperRectDomain.h"
 #include "DGtal/arithmetic/IntegerComputer.h"
@@ -78,6 +79,8 @@ namespace DGtal
   public:
     typedef BoundedLatticePolytope<TSpace>  Self;
     typedef TSpace                          Space;
+    /// Lattice points stored as integer intervals on parallel lines.
+    using LatticeSet = LatticeSetByIntervals<Space>;
     typedef typename Space::Integer         Integer;
     typedef typename Space::Point           Point;
     typedef typename Space::Vector          Vector;
@@ -682,6 +685,17 @@ namespace DGtal
      * @note At output, pts.size() == this->count()
      */
     void getPoints( std::vector<Point>& pts ) const;
+
+    /// @return the lattice points satisfying all constraints, packed along
+    /// the longest axis of the integer bounding box.
+    /// @see getPoints
+    LatticeSet getLatticeSet() const;
+
+    /// @param axis the packing axis in `[0, dimension)`.
+    /// @return the lattice points satisfying all constraints, packed along
+    /// @a axis with one interval for each nonempty line.
+    /// @throws std::invalid_argument if @a axis is out of range.
+    LatticeSet getLatticeSet( Dimension axis ) const;
 
     /**
      * Computes the integer points within the polytope and converts

@@ -383,6 +383,14 @@ namespace DGtal
                                   bool make_minkowski_summable = false ) const;
 
     /// Computes the convex hull using only the extrema of each packed row.
+    /// Tests full convexity on the integer grid of a polytope.
+    /// @tparam TPolytope the lattice or rescaled rational polytope type.
+    /// @param P the polytope, with denominator one in the rational case.
+    /// @return whether the cells touched by its lattice points agree with
+    /// the cells intersected by the polytope in dimensions 1 to d-1.
+    template <typename TPolytope>
+    bool isFullyConvexOnGrid( const TPolytope& P ) const;
+
     /// @param X the packed lattice points.
     /// @param make_minkowski_summable whether to add constraints for axial sums.
     /// @return the lattice polytope enclosing @a X.

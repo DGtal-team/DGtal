@@ -42,8 +42,8 @@
 // ----------------------- Standard services ------------------------------
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+DGtal::CellGeometry<TKSpace, TPointSet>::
 CellGeometry()
   : myK(), myKPoints(),
     myMinCellDim( 0 ), myMaxCellDim( KSpace::dimension ),
@@ -52,8 +52,8 @@ CellGeometry()
 {
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+DGtal::CellGeometry<TKSpace, TPointSet>::
 CellGeometry( const KSpace & K_,
               Dimension min_cell_dim, Dimension max_cell_dim, bool verbose )
   : myK( K_ ), myKPoints(),
@@ -64,9 +64,9 @@ CellGeometry( const KSpace & K_,
   ASSERT( myMaxCellDim <= myK.dimension );
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 void
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 init( const KSpace & K,
       Dimension min_cell_dim, Dimension max_cell_dim, bool verbose )
 {
@@ -80,18 +80,18 @@ init( const KSpace & K,
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 void
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 addCellsTouchingPoint( const Point& p )
 {
   addCellsTouchingPointel( myK.uPointel( p ) );
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 void
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 addCellsTouchingPointel( const Cell& pointel )
 {
   auto cofaces = myK.uCoFaces( pointel );
@@ -115,9 +115,9 @@ addCellsTouchingPointel( const Cell& pointel )
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 void
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 addCellsTouchingCell( const Cell& c )
 {
   const Dimension dc = myK.uDim( c );
@@ -134,9 +134,9 @@ addCellsTouchingCell( const Cell& c )
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 void
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 addCellsTouchingSegment( const Point& a, const Point& b )
 {
   const auto    V = b - a;
@@ -169,10 +169,10 @@ addCellsTouchingSegment( const Point& a, const Point& b )
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 template <typename PointIterator>
 void
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 addCellsTouchingPoints( PointIterator itB, PointIterator itE )
 {
   if ( ( myMinCellDim == 0 ) && ( myMaxCellDim == KSpace::dimension ) )
@@ -205,10 +205,10 @@ addCellsTouchingPoints( PointIterator itB, PointIterator itE )
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 template <typename PointelIterator>
 void
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 addCellsTouchingPointels( PointelIterator itB, PointelIterator itE )
 {
   if ( ( myMinCellDim == 0 ) && ( myMaxCellDim == KSpace::dimension ) )
@@ -240,9 +240,9 @@ addCellsTouchingPointels( PointelIterator itB, PointelIterator itE )
     }
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 void
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 addCellsTouchingPolytopePoints( const LatticePolytope& polytope )
 {
   std::vector< Point > points;
@@ -250,9 +250,9 @@ addCellsTouchingPolytopePoints( const LatticePolytope& polytope )
   addCellsTouchingPoints( points.begin(), points.end() );
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 void
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 addCellsTouchingPolytopePoints( const RationalPolytope& polytope )
 {
   std::vector< Point > points;
@@ -269,9 +269,9 @@ addCellsTouchingPolytopePoints( const RationalPolytope& polytope )
     }
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 void
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 addCellsTouchingPolytope( const LatticePolytope& polytope )
 {
   for ( Dimension i = myMinCellDim; i <= myMaxCellDim; ++i )
@@ -281,9 +281,9 @@ addCellsTouchingPolytope( const LatticePolytope& polytope )
     }
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 void
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 addCellsTouchingPolytope( const RationalPolytope& polytope )
 {
   if ( polytope.denominator() == 1 )
@@ -303,9 +303,9 @@ addCellsTouchingPolytope( const RationalPolytope& polytope )
     }
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-typename DGtal::CellGeometry<TKSpace>&
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+typename DGtal::CellGeometry<TKSpace, TPointSet>&
+DGtal::CellGeometry<TKSpace, TPointSet>::
 operator+=( const CellGeometry& other )
 {
   if ( this != &other )
@@ -318,17 +318,17 @@ operator+=( const CellGeometry& other )
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-typename DGtal::CellGeometry<TKSpace>::Size
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+typename DGtal::CellGeometry<TKSpace, TPointSet>::Size
+DGtal::CellGeometry<TKSpace, TPointSet>::
 nbCells() const
 {
-  return (DGtal::CellGeometry<TKSpace>::Size)myKPoints.size();
+  return (DGtal::CellGeometry<TKSpace, TPointSet>::Size)myKPoints.size();
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-typename DGtal::CellGeometry<TKSpace>::Size
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+typename DGtal::CellGeometry<TKSpace, TPointSet>::Size
+DGtal::CellGeometry<TKSpace, TPointSet>::
 computeNbCells( const Dimension k ) const
 {
   if ( k < minCellDim() || k > maxCellDim() ) return 0;
@@ -339,9 +339,9 @@ computeNbCells( const Dimension k ) const
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-std::vector< typename DGtal::CellGeometry<TKSpace>::Point >
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+std::vector< typename DGtal::CellGeometry<TKSpace, TPointSet>::Point >
+DGtal::CellGeometry<TKSpace, TPointSet>::
 getKPoints( const Dimension k ) const
 {
   std::vector< Point > R;
@@ -352,9 +352,9 @@ getKPoints( const Dimension k ) const
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-typename DGtal::CellGeometry<TKSpace>::Integer
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+typename DGtal::CellGeometry<TKSpace, TPointSet>::Integer
+DGtal::CellGeometry<TKSpace, TPointSet>::
 computeEuler() const
 {
   Integer euler = 0;
@@ -368,48 +368,63 @@ computeEuler() const
   return euler;
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 DGtal::Dimension
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 minCellDim() const
 {
   return myMinCellDim;
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 DGtal::Dimension
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 maxCellDim() const
 {
   return myMaxCellDim;
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 bool
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 subset( const CellGeometry& other ) const
 {
-  return other.myKPoints.includes( myKPoints );
+  if constexpr ( requires { other.myKPoints.includes( myKPoints ); } )
+    return other.myKPoints.includes( myKPoints );
+  else
+    {
+      for ( const auto& c : myKPoints )
+        if ( other.myKPoints.count( c ) == 0 ) return false;
+      return true;
+    }
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 bool
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 subset( const CellGeometry& other, const Dimension k ) const
 {
-  UnorderedSetByBlock< Point, Splitter< Point, uint64_t > > k_dim_points;
-  for ( auto&& c : myKPoints )
-    if ( dim( c ) == k )
-      k_dim_points.insert( c );
-  return other.myKPoints.includes( k_dim_points );
+  if constexpr ( requires { other.myKPoints.includes( myKPoints ); } )
+    {
+      PointSet selected;
+      for ( const auto& c : myKPoints )
+        if ( dim( c ) == k ) selected.insert( c );
+      return other.myKPoints.includes( selected );
+    }
+  else
+    {
+      for ( const auto& c : myKPoints )
+        if ( dim( c ) == k && other.myKPoints.count( c ) == 0 ) return false;
+      return true;
+    }
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 template <typename RandomIterator>
 bool
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 includes( RandomIterator it1, RandomIterator itE1,
           RandomIterator it2, RandomIterator itE2 )
 {
@@ -440,9 +455,9 @@ includes( RandomIterator it1, RandomIterator itE1,
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-std::vector< typename DGtal::CellGeometry<TKSpace>::Point >
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+std::vector< typename DGtal::CellGeometry<TKSpace, TPointSet>::Point >
+DGtal::CellGeometry<TKSpace, TPointSet>::
 getIntersectedKPoints( const LatticePolytope& polytope,
                        const Dimension i ) const
 {
@@ -504,9 +519,9 @@ getIntersectedKPoints( const LatticePolytope& polytope,
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-std::vector< typename DGtal::CellGeometry<TKSpace>::Cell >
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+std::vector< typename DGtal::CellGeometry<TKSpace, TPointSet>::Cell >
+DGtal::CellGeometry<TKSpace, TPointSet>::
 getIntersectedCells( const LatticePolytope& polytope,
                      const Dimension i ) const
 {
@@ -567,9 +582,9 @@ getIntersectedCells( const LatticePolytope& polytope,
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-std::vector< typename DGtal::CellGeometry<TKSpace>::Cell >
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+std::vector< typename DGtal::CellGeometry<TKSpace, TPointSet>::Cell >
+DGtal::CellGeometry<TKSpace, TPointSet>::
 getIntersectedCells( const RationalPolytope& polytope,
                      const Dimension i ) const
 {
@@ -638,9 +653,9 @@ getIntersectedCells( const RationalPolytope& polytope,
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-std::vector< typename DGtal::CellGeometry<TKSpace>::Point >
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+std::vector< typename DGtal::CellGeometry<TKSpace, TPointSet>::Point >
+DGtal::CellGeometry<TKSpace, TPointSet>::
 getIntersectedKPoints( const RationalPolytope& polytope,
                        const Dimension i ) const
 {
@@ -709,9 +724,9 @@ getIntersectedKPoints( const RationalPolytope& polytope,
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-std::vector< typename DGtal::CellGeometry<TKSpace>::Cell >
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+std::vector< typename DGtal::CellGeometry<TKSpace, TPointSet>::Cell >
+DGtal::CellGeometry<TKSpace, TPointSet>::
 getTouchedCells( const std::vector< Point >& points, const Dimension i ) const
 {
   std::unordered_set< Cell > cells;
@@ -733,15 +748,15 @@ getTouchedCells( const std::vector< Point >& points, const Dimension i ) const
   else if ( i == 5 )
     cells = CellGeometryFunctions< KSpace, 5, KSpace::dimension>
       ::getIncidentCellsToPoints( myK, points.begin(), points.end() );
-  else trace.error() << "[DGtal::CellGeometry<TKSpace>::getTouchedCells]"
+  else trace.error() << "[DGtal::CellGeometry<TKSpace, TPointSet>::getTouchedCells]"
                      << " Computation are limited to n-D, n <= 5" << std::endl;
   return std::vector< Cell >( cells.begin(), cells.end() );
 }
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
-std::vector< typename DGtal::CellGeometry<TKSpace>::Point >
-DGtal::CellGeometry<TKSpace>::
+template <typename TKSpace, typename TPointSet>
+std::vector< typename DGtal::CellGeometry<TKSpace, TPointSet>::Point >
+DGtal::CellGeometry<TKSpace, TPointSet>::
 getTouchedKPoints( const std::vector< Point >& points, const Dimension i ) const
 {
   UnorderedSetByBlock< Point, Splitter< Point, uint64_t > > kpoints;
@@ -763,16 +778,16 @@ getTouchedKPoints( const std::vector< Point >& points, const Dimension i ) const
   else if ( i == 5 )
     kpoints = CellGeometryFunctions< KSpace, 5, KSpace::dimension>
       ::getIncidentKPointsToPoints( myK, points.begin(), points.end() );
-  else trace.error() << "[DGtal::CellGeometry<TKSpace>::getTouchedKPoints]"
+  else trace.error() << "[DGtal::CellGeometry<TKSpace, TPointSet>::getTouchedKPoints]"
                      << " Computation are limited to n-D, n <= 5" << std::endl;
   return std::vector< Cell >( kpoints.begin(), kpoints.end() );
 }
 
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 DGtal::Dimension
-DGtal::CellGeometry<TKSpace>::
+DGtal::CellGeometry<TKSpace, TPointSet>::
 dim( const Point & kp )
 {
   Dimension d = 0;
@@ -788,10 +803,10 @@ dim( const Point & kp )
  * Writes/Displays the object on an output stream.
  * @param out the output stream where the object is written.
  */
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 inline
 void
-DGtal::CellGeometry<TKSpace>::selfDisplay ( std::ostream & out ) const
+DGtal::CellGeometry<TKSpace, TPointSet>::selfDisplay ( std::ostream & out ) const
 {
   out << "[CellGeometry] ";
   std::vector< Point > X;
@@ -810,18 +825,18 @@ DGtal::CellGeometry<TKSpace>::selfDisplay ( std::ostream & out ) const
  * Checks the validity/consistency of the object.
  * @return 'true' if the object is valid, 'false' otherwise.
  */
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 inline
 bool
-DGtal::CellGeometry<TKSpace>::isValid() const
+DGtal::CellGeometry<TKSpace, TPointSet>::isValid() const
 {
   return true;
 }
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 inline
 std::string
-DGtal::CellGeometry<TKSpace>::className
+DGtal::CellGeometry<TKSpace, TPointSet>::className
 () const
 {
   return "CellGeometry";
@@ -833,11 +848,11 @@ DGtal::CellGeometry<TKSpace>::className
 // Implementation of inline functions                                        //
 
 //-----------------------------------------------------------------------------
-template <typename TKSpace>
+template <typename TKSpace, typename TPointSet>
 inline
 std::ostream&
 DGtal::operator<< ( std::ostream & out,
-                    const CellGeometry<TKSpace> & object )
+                    const CellGeometry<TKSpace, TPointSet> & object )
 {
   object.selfDisplay( out );
   return out;

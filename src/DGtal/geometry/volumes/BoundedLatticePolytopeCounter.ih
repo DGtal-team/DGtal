@@ -488,6 +488,25 @@ getLatticeSet( Dimension a ) const
 
 //-----------------------------------------------------------------------------
 template <typename TSpace, typename TPolytope>
+DGtal::LatticeSetByIntervals<TSpace>
+DGtal::BoundedLatticePolytopeCounter<TSpace, TPolytope>::
+getLatticeSetAlongAxis( Dimension a ) const
+{
+  DGtal::LatticeSetByIntervals<Space> points( a );
+  visitSections<SectionMode::Membership>( a, myLower, myUpper,
+    [&]( const Point& p, const Interval& interval )
+    {
+      // Install the section directly in the final row, without expanding it.
+      Intervals row;
+      row.insert( interval );
+      points.setRow( p, std::move( row ) );
+      return true;
+    } );
+  return points;
+}
+
+//-----------------------------------------------------------------------------
+template <typename TSpace, typename TPolytope>
 typename DGtal::BoundedLatticePolytopeCounter<TSpace, TPolytope>::LatticeSetByInterval
 DGtal::BoundedLatticePolytopeCounter<TSpace, TPolytope>::
 getLatticeCells( Dimension a ) const

@@ -652,6 +652,26 @@ getPoints( std::vector<Point>& pts ) const
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
+typename DGtal::BoundedRationalPolytope<TSpace>::LatticeSet
+DGtal::BoundedRationalPolytope<TSpace>::
+getLatticeSet() const
+{
+  const BoundedLatticePolytopeCounter<Space, Self> counter( *this );
+  return counter.getLatticeSetAlongAxis( counter.longestAxis() );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TSpace>
+typename DGtal::BoundedRationalPolytope<TSpace>::LatticeSet
+DGtal::BoundedRationalPolytope<TSpace>::
+getLatticeSet( Dimension axis ) const
+{
+  const BoundedLatticePolytopeCounter<Space, Self> counter( *this );
+  return counter.getLatticeSetAlongAxis( axis );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TSpace>
 template <typename PointSet>
 void
 DGtal::BoundedRationalPolytope<TSpace>::

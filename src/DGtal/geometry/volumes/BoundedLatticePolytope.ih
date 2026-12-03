@@ -728,6 +728,26 @@ getPoints( std::vector<Point>& pts ) const
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
+typename DGtal::BoundedLatticePolytope<TSpace>::LatticeSet
+DGtal::BoundedLatticePolytope<TSpace>::
+getLatticeSet() const
+{
+  const BoundedLatticePolytopeCounter<Space> counter( *this );
+  return counter.getLatticeSetAlongAxis( counter.longestAxis() );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TSpace>
+typename DGtal::BoundedLatticePolytope<TSpace>::LatticeSet
+DGtal::BoundedLatticePolytope<TSpace>::
+getLatticeSet( Dimension axis ) const
+{
+  const BoundedLatticePolytopeCounter<Space> counter( *this );
+  return counter.getLatticeSetAlongAxis( axis );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TSpace>
 void
 DGtal::BoundedLatticePolytope<TSpace>::
 getKPoints( std::vector<Point>& pts, const Point& alpha_shift ) const

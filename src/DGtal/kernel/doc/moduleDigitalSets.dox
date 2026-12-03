@@ -1,6 +1,6 @@
 
 /**
- * @file moduleDigitalSets.dox
+ * @file
  * @author Jacques-Olivier Lachaud (\c jacques-olivier.lachaud@univ-savoie.fr )
  * Laboratory of Mathematics (CNRS, UMR 5807), University of Savoie, France
  *
@@ -29,7 +29,7 @@ digital space. They are thus subsets of a given domain (e.g. see \ref
 sectDomain). As such, their elements can be enumerated with iterators
 through the range [begin(),end()). Furthermore, digital sets can be
 complemented within their domain. Last, a digital set is also a
-predicate on point, returning true whenever the points lies inside the
+predicate on point, returning true whenever the point lies inside the
 set.
 
 @section digital_sets_2 The concept concepts::CDigitalSet and models of concepts::CDigitalSet
@@ -62,17 +62,14 @@ set).
   existing map Point -> Value. Elements of the digital set are by
   definition the keys of the map.
 
-- DigitalSetByAssociativeContainer: it is a generic container which
-  adapts any associative container (e.g. from the
-  [STL](https://www.sgi.com/tech/stl/AssociativeContainer.html) or
-  from boost). For example, if you instantiate such digital set on a
-  @c std::set, this class exactly matches with DigitalSetBySTLSet. The
-  main advantage of this container is its ability to adapt hash
-  function based containers such as @c std::unordered_set (for C++11
-  enabled build) or @c boost::unordered_set.  Compared to
-  DigitalSetBySTLSet, DigitalSetByAssociativeContainer on
-  @c std::unordered_set is expected to be 20% - 50% faster when accessing
-  or inserting points in the set.
+- DigitalSetByAssociativeContainer: adapts point containers with readable
+  single-pass iterators, including @c std::set and @c std::unordered_set. A hash table is useful
+  when frequent membership queries dominate and ordered traversal
+  is unnecessary.
+
+- @ref digital_sets_by_intervals "DigitalSetByIntervals" and
+  @ref digital_sets_by_unordered_block "DigitalSetByUnorderedBlock"
+  provide compressed representations.
 
 - DigitalSetByOctree: it is a container that stores voxels in an octree.
   This container is most useful when storing a large number of voxels.
@@ -83,7 +80,7 @@ set).
   operations are relatively slow, on the order of \f$ O(\log DomainSize) \f$.
 
 You may choose yourself your representation of digital set, or let
-DGtal chooses for you the best suited representation with the class
+DGtal choose a representation with the class
 DigitalSetSelector. This is done by choosing among the following
 properties:
 
@@ -100,11 +97,11 @@ properties:
   LOW_BEL_DS, many times is \c HIGH_BEL_DS.
 
 @note By default, Z2i::DigitalSet and Z3i::DigitalSet in StdDefs.h
-refer to the associative container with hash functions (fastest on
-large sets).
+use DigitalSetSelector with @c BIG_DS and @c HIGH_BEL_DS, which
+selects an associative container backed by @c std::unordered_set.
 
 
-The following lines selects a rather generic representation for
+The following lines select a rather generic representation for
 digital sets, since the set may be big, will be iterated many times
 and points will be tested many times:
 
@@ -112,9 +109,185 @@ and points will be tested many times:
   typedef SpaceND<2> Z2;
   typedef HyperRectDomain<Z2> Domain;
   typedef DigitalSetSelector < Domain, BIG_DS + HIGH_ITER_DS + HIGH_BEL_DS >::Type SpecificSet;
-  // here SpecificSet is DigitalSetByAssociativeContainer<(boost or std)::unordered_set<Point>, Domain>.
+  // here SpecificSet is DigitalSetByAssociativeContainer<Domain, std::unordered_set<Z2::Point>>.
 @endcode
 
+
+@section digital_sets_storage Domain-free lattice point sets
+
+UnorderedSetByBlock and LatticeSetByIntervals store finite sets of
+integer points without an associated domain. They can also store
+integer encodings such as the Khalimsky coordinates of cells. Use them
+directly when the domain and its complement are handled elsewhere.
+The storage-parameter version of CellGeometry can use either container
+to store the Khalimsky coordinates of its cells.
+
+@subsection digital_sets_blocks Packed blocks
+
+UnorderedSetByBlock hashes block keys. With the standard Splitter,
+each block spans consecutive coordinates along axis 0 and uses a word
+whose bits indicate the occupied positions. A 64-bit word represents
+up to 64 points on a line. Membership uses a hash lookup and a bit
+test. Inclusion can compare masks of matching blocks. Storage depends
+on the number of occupied blocks, so a sparse set can require one
+block per point.
+
+The C++20 iterators model @c std::input_iterator. They reconstruct
+points by value and follow the hash table's traversal order. Changing
+a mask invalidates iterators into the affected block. Rehashing
+invalidates all iterators.
+
+@subsection digital_sets_intervals Runs of consecutive points
+
+LatticeSetByIntervals stores an ordered map of lines parallel to a
+chosen axis (axis 0 by default). A line key records the transverse
+coordinates, and IntegralIntervals stores its runs as disjoint
+integer intervals. Membership searches the line and then the interval
+containing the axial coordinate. Long runs reduce the amount of data
+processed by set union, intersection and difference. The native
+set operations and inclusion require operands packed along the same
+axis.
+
+Iteration follows lexicographic order on the transverse coordinates,
+then increasing axial coordinate. Dereferencing reconstructs a point
+by value. The iterator is bidirectional under the C++20 concepts and
+has the legacy category @c std::input_iterator_tag. Edits to a line
+can invalidate iterators into that line.
+
+For a convex hull, LatticeSetByIntervals::extremaAlongAxis extracts
+at most two points per occupied line. Every omitted point lies on
+the segment between its line extrema, so the reduction preserves the
+convex hull. For topology, LatticeSetByIntervals::starOfPoints takes
+lattice points and returns cells encoded in Khalimsky coordinates.
+LatticeSetByIntervals::starOfCells and
+LatticeSetByIntervals::skeletonOfCells expect Khalimsky coordinates
+as input. The default skeleton computation assumes an open set of
+cells. Pass @c false to compute its open star first.
+
+@code{.cpp}
+#include "DGtal/kernel/SpaceND.h"
+#include "DGtal/kernel/LatticeSetByIntervals.h"
+#include "DGtal/kernel/UnorderedSetByBlock.h"
+#include <cstdint>
+
+using Space = DGtal::SpaceND<3, int>;
+using Point = Space::Point;
+using BlockSet =
+  DGtal::UnorderedSetByBlock<Point, DGtal::Splitter<Point, std::uint64_t>>;
+
+BlockSet blocks;
+blocks.insert(Point(0, 0, 0));
+blocks.insert(Point(1, 0, 0));
+
+DGtal::LatticeSetByIntervals<Space> intervals(blocks.cbegin(), blocks.cend(), 0);
+const auto hullCandidates = intervals.extremaAlongAxis();
+const auto cellStar = intervals.starOfPoints();
+@endcode
+
+@section digital_sets_benchmark Choosing a storage representation
+
+A single-threaded C++20 benchmark compared @c std::set<Point>,
+UnorderedSetByBlock with 64-bit masks, and LatticeSetByIntervals
+packed along axis 0. It covered 117 cases in dimensions 2, 3 and 4,
+with small dense clouds (128 to 896 points), sparse clouds (512 or
+5,000 points), digitized convex bodies (about 200 to 20,000 points),
+and closed surfaces and surface patches represented by surfels.
+The measurements used GCC 14.2 at @c -O3 on an AMD EPYC 9V74.
+Each reported case used the median of five timing batches and
+validated its output against the @c std::set reference.
+
+The table reports speedups on the convex bodies, as geometric means of
+paired timings over sizes and seeds. Each entry gives the factor for
+blocks followed by the factor for intervals, relative to @c std::set.
+A factor above one means a shorter runtime.
+
+| Operation | 2D (blocks / intervals) | 3D (blocks / intervals) | 4D (blocks / intervals) |
+| --- | ---: | ---: | ---: |
+| Construction | 8.34 / 2.13 | 4.38 / 1.84 | 2.49 / 1.37 |
+| Traversal | 2.45 / 4.86 | 3.11 / 3.37 | 3.26 / 2.69 |
+| Membership | 5.09 / 1.74 | 2.99 / 1.16 | 2.61 / 0.94 |
+| Positive inclusion | 39.20 / 17.09 | 8.19 / 7.12 | 4.16 / 2.97 |
+| Union | 8.26 / 66.75 | 5.12 / 13.88 | 3.43 / 6.40 |
+| Intersection | 3.54 / 64.48 | 2.25 / 13.72 | 1.56 / 5.78 |
+| Difference | 1.62 / 11.55 | 1.21 / 3.47 | 0.97 / 1.85 |
+| Convex hull, including input preparation | 0.53 / 22.60 | 0.93 / 1.68 | 1.00 / 1.24 |
+| Star | 4.68 / 94.24 | 4.92 / 49.97 | 4.18 / 29.24 |
+| Skeleton of the star | 3.77 / 10.95 | 3.22 / 8.79 | 3.03 / 4.24 |
+| Boundary by incidences | 1.19 / 0.79 | 1.44 / 0.85 | 1.16 / 0.90 |
+
+- **Small dense clouds.** Blocks are a good starting point for membership
+  queries. Intervals were about 5.8 times faster than the tree for union
+  and about 21 times faster for the star.
+- **Convex bodies and other long runs.** Use intervals for repeated set
+  operations, stars and skeletons. Try a packing axis along which
+  occupied lines have few gaps. For the roughly 20,000-point convex
+  bodies, the hull input shrank to 320, 1,780 and 4,226 candidates in
+  2D, 3D and 4D respectively (median counts over the three seeds).
+- **Surfaces.** Blocks led on traversal and membership for the closed
+  surfaces. Intervals led on star and skeleton there. The two compressed
+  representations had similar star timings on the surface patches.
+- **Sparse clouds.** Blocks gave the fastest traversal and membership
+  in this benchmark. The ordered tree gave the fastest set difference
+  and end-to-end hull computation on average. Short, isolated runs
+  offer little scope for interval compression.
+
+The hull measurements used Andrew's monotone chain in dimension 2
+and reentrant Qhull in dimensions 3 and 4. The boundary test enumerated
+the codimension-one faces incident to a single input cell and used the
+same incidence algorithm for each container. For union, intersection
+and difference, the block implementation in the benchmark operated
+on individual keys. The timings are for the point containers. Except for the construction
+row, the inputs are already built. The benchmark does not include
+domain complements.
+
+@section digital_sets_compressed_adapters Domain-aware compressed sets
+
+@ref digital_sets_by_intervals "DigitalSetByIntervals" and
+@ref digital_sets_by_unordered_block "DigitalSetByUnorderedBlock" are aliases of
+DigitalSetByAssociativeContainer with compressed point storage.
+They model concepts::CDigitalSet and support the same domain, lookup,
+insertion, erasure, union and complement interface as other
+instantiations of that adapter.
+
+@subsection digital_sets_by_intervals DigitalSetByIntervals
+
+Use @c DigitalSetByIntervals&lt;Domain&gt; from @c DigitalSetByIntervals.h
+to store points in @c LatticeSetByIntervals&lt;Domain::Space&gt;.
+Construct it from a domain and an optional packing axis (default 0).
+
+@subsection digital_sets_by_unordered_block DigitalSetByUnorderedBlock
+
+Use @c DigitalSetByUnorderedBlock&lt;Domain&gt; from
+@c DigitalSetByUnorderedBlock.h to store points in UnorderedSetByBlock
+with 64-bit masks. Construct it from a domain.
+
+@subsection digital_sets_compressed_usage Using the compressed adapters
+
+Use the @c container() accessor on a const set to call storage-specific
+operations such as @c extremaAlongAxis(). With interval storage,
+@c operator+= merges runs when the packing axes agree and inserts
+points into the destination packing when they differ.
+Complement operations enumerate the actual domain, including for
+nonrectangular domains. Choose these two variants explicitly by name.
+
+@code{.cpp}
+#include "DGtal/kernel/SpaceND.h"
+#include "DGtal/kernel/domains/HyperRectDomain.h"
+#include "DGtal/kernel/sets/DigitalSetByIntervals.h"
+#include "DGtal/kernel/sets/DigitalSetByUnorderedBlock.h"
+
+using Space = DGtal::SpaceND<3, int>;
+using Point = Space::Point;
+using Domain = DGtal::HyperRectDomain<Space>;
+
+const Domain domain(Point(-8, -8, -8), Point(8, 8, 8));
+DGtal::DigitalSetByIntervals<Domain> intervals(domain, 1);
+DGtal::DigitalSetByUnorderedBlock<Domain> blocks(domain);
+blocks.insert(Point(0, 0, 0));
+intervals.insert(blocks.begin(), blocks.end());
+const auto& points = intervals;
+const auto hullCandidates = points.container().extremaAlongAxis();
+@endcode
 
 @section digital_sets_3 Using digital sets
 

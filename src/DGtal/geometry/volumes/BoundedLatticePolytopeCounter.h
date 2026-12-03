@@ -48,6 +48,7 @@
 #include <optional>
 #include "DGtal/kernel/CSpace.h"
 #include "DGtal/kernel/IntegralIntervals.h"
+#include "DGtal/kernel/LatticeSetByIntervals.h"
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -215,6 +216,11 @@ namespace DGtal
     /// represented as intervals along the given rows specified by the
     /// axis.
     LatticeSetByInterval getLatticeSet( Dimension a ) const;
+
+    /// @param a the packing axis in `[0, dimension)`.
+    /// @return the lattice points packed directly into one interval per line.
+    /// @throws std::invalid_argument if @a a is out of range.
+    DGtal::LatticeSetByIntervals<Space> getLatticeSetAlongAxis( Dimension a ) const;
 
     /// @param a any axis with 0 <= a < d, where d is the dimension of the space.
     ///
