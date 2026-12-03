@@ -31,9 +31,12 @@
 #include <iostream>
 #include <vector>
 #include <algorithm>
+#include <random>
+#include <set>
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/SpaceND.h"
 #include "DGtal/geometry/tools/GenericLatticeConvexHull.h"
+#include "DGtal/geometry/volumes/ConvexityHelper.h"
 #include "DGtal/geometry/tools/AffineGeometry.h"
 #include "DGtalCatch.h"
 ///////////////////////////////////////////////////////////////////////////////
@@ -41,29 +44,11 @@
 using namespace std;
 using namespace DGtal;
 
-std::random_device rd;
-std::mt19937 g(rd());
-
-template <typename Point>
-std::vector< Point >
-randomPointsInBall( int nb, int R )
-{
-  std::vector< Point > V;
-  Point c = Point::diagonal( R );
-  double R2 = (double) R * (double) R;
-  for ( int i = 0; i < nb; ) {
-    Point p;
-    for ( DGtal::Dimension k = 0; k < Point::dimension; ++k )
-      p[ k ] = rand() % (2*R);
-    if ( ( p - c ).squaredNorm() < R2 ) { V.push_back( p ); i++; }
-  }
-  return V;
-}
-
 template < typename Point >
 std::vector< Point >
 makeRandomLatticePointsFromDirVectors( int nb, const vector< Point>& V )
 {
+  std::mt19937 g( 42 );
   std::uniform_int_distribution<int> U(-10, 10);
   vector< Point > P;
   int n = V[0].size();
@@ -72,6 +57,8 @@ makeRandomLatticePointsFromDirVectors( int nb, const vector< Point>& V )
   for ( auto i = 0; i < n; i++ )
     A[ i ] = U( g );
   P.push_back( A );
+  // Include a translated affine simplex so the test rank is deterministic.
+  for ( const auto& direction : V ) P.push_back( A + direction );
   for ( auto k = 0; k < nb; k++ )
     {
       Point B = A;
@@ -90,7 +77,7 @@ makeRandomLatticePointsFromDirVectors( int nb, const vector< Point>& V )
 // // Functions for testing class GenericLatticeConvexHull in 2D.
 // ///////////////////////////////////////////////////////////////////////////////
 
-SCENARIO( "GenericLatticeConvexHull< ConvexHullIntegralKernel< 2 > > unit tests", "[genquickhull][integral_kernel][2d]" )
+SCENARIO( "GenericLatticeConvexHull<2> unit tests", "[genquickhull][integral_kernel][2d]" )
 {
   typedef GenericLatticeConvexHull< 2, int > CvxHull;
   typedef SpaceND< 2, int >                Space;
@@ -141,13 +128,13 @@ SCENARIO( "GenericLatticeConvexHull< ConvexHullIntegralKernel< 2 > > unit tests"
     THEN( "Everything went fine and dim=2." ) {
       REQUIRE( ok );
       REQUIRE( hull.affine_dimension == 2 );
-      REQUIRE( hull.count() > V.size() );
+      REQUIRE( hull.count() == 58 );
     }
   }
 
 }
 
-SCENARIO( "GenericLatticeConvexHull< ConvexHullIntegralKernel< 3 > > unit tests", "[genquickhull][integral_kernel][3d]" )
+SCENARIO( "GenericLatticeConvexHull<3> unit tests", "[genquickhull][integral_kernel][3d]" )
 {
   typedef GenericLatticeConvexHull< 3, int > CvxHull;
   typedef SpaceND< 3, int >                Space;
@@ -191,4 +178,147 @@ SCENARIO( "GenericLatticeConvexHull< ConvexHullIntegralKernel< 3 > > unit tests"
       REQUIRE( hull.count() >= 4 );
     }
   }
+}
+
+TEST_CASE( "A reduced hull counts its entire affine lattice", "[generic_lattice_convex_hull]" )
+{
+  // Codimension two exercises the case where a geometric basis could
+  // miss the lattice point at the midpoint of the opposite edge.
+  using Hull = DGtal::GenericLatticeConvexHull<4>;
+  using Point = Hull::Point;
+  const Point o{ 4, -3, 5, 7 };
+  const Point u{ 2, 1, 0, 0 };
+  const Point v{ 0, 1, 2, 0 };
+  const std::vector<Point> triangle{ o + u, o + v, o, o + u };
+  Hull hull;
+  REQUIRE( hull.compute( triangle ) );
+  REQUIRE( hull.affine_dimension == 2 );
+  REQUIRE( hull.affine_lattice_basis.has_value() );
+  const std::set<Point> vertices( hull.positions.begin(), hull.positions.end() );
+  const std::set<Point> expected{ o, o + u, o + v };
+  CHECK( vertices == expected );
+  REQUIRE( hull.vertex2point.size() == hull.positions.size() );
+  for ( std::size_t i = 0; i < hull.positions.size(); ++i )
+    {
+      REQUIRE( hull.vertex2point[i] < triangle.size() );
+      CHECK( hull.positions[i] == triangle[hull.vertex2point[i]] );
+    }
+  REQUIRE( hull.projected_points.size() == triangle.size() );
+  for ( std::size_t i = 0; i < triangle.size(); ++i )
+    {
+      const auto y = hull.affine_lattice_basis->coordinates( triangle[i] );
+      CHECK( hull.projected_points[i][0] == y[0] );
+      CHECK( hull.projected_points[i][1] == y[1] );
+    }
+  CHECK( hull.count() == 4 );
+  CHECK( hull.countBoundary() == 4 );
+  CHECK( hull.countInterior() == 0 );
+  CHECK( hull.countUpTo( 0 ) == 0 );
+  CHECK( hull.countUpTo( 3 ) == 3 );
+  CHECK( hull.countUpTo( 20 ) == 4 );
+
+  // Doubling the triangle yields one relative interior lattice point.
+  const std::vector<Point> doubled{ o, o + 2 * u, o + 2 * v };
+  REQUIRE( hull.compute( doubled ) );
+  CHECK( hull.count() == 9 );
+  CHECK( hull.countInterior() == 1 );
+  CHECK( hull.countBoundary() == 8 );
+}
+
+TEST_CASE( "A reused hull handles full dimension and ranks one and zero",
+           "[generic_lattice_convex_hull]" )
+{
+  using Hull = DGtal::GenericLatticeConvexHull<2>;
+  using Point = Hull::Point;
+  Hull hull;
+  const std::vector<Point> square{ Point( 2, 2 ), Point( 0, 0 ),
+                                   Point( 2, 0 ), Point( 0, 2 ) };
+  REQUIRE( hull.compute( square ) );
+  REQUIRE( hull.affine_dimension == 2 );
+  CHECK_FALSE( hull.affine_lattice_basis.has_value() );
+  CHECK( hull.projected_points == square );
+  CHECK( hull.count() == 9 );
+
+  const std::vector<Point> segment{ Point( 3, 4 ), Point( -3, -5 ), Point( 7, 10 ) };
+  REQUIRE( hull.compute( segment ) );
+  REQUIRE( hull.affine_dimension == 1 );
+  REQUIRE( hull.affine_lattice_basis.has_value() );
+  CHECK( hull.count() == 6 );
+  CHECK( hull.countInterior() == 4 );
+  CHECK( hull.countBoundary() == 2 );
+
+  REQUIRE( hull.compute( std::vector<Point>{ Point( 8, 3 ), Point( 8, 3 ) } ) );
+  REQUIRE( hull.affine_dimension == 0 );
+  CHECK( hull.count() == 1 );
+  REQUIRE( hull.compute( std::vector<Point>{} ) );
+  CHECK_FALSE( hull.affine_lattice_basis.has_value() );
+  CHECK( hull.count() == 0 );
+}
+
+TEST_CASE( "Ambient constraints describe a hull of codimension two",
+           "[generic_lattice_convex_hull][convexity_helper]" )
+{
+  using Helper = DGtal::ConvexityHelper<4, DGtal::int64_t, DGtal::int64_t>;
+  using Hull = DGtal::GenericLatticeConvexHull<4>;
+  using Point = Hull::Point;
+  const Point o{ 4, -3, 5, 7 };
+  const Point u{ 2, 1, 0, 0 };
+  const Point v{ 0, 1, 2, 0 };
+  const Point midpoint = o + Point{ 1, 1, 1, 0 };
+  const Point outsideSpan = o + Point{ 0, 1, 0, 0 };
+  const Point outsideTriangle = o + u + v;
+  const std::vector<Point> triangle{ o, o + u, o + v };
+  Hull hull;
+  REQUIRE( hull.compute( triangle ) );
+  Hull::AmbientHalfSpaces constraints;
+  REQUIRE( hull.getAmbientHalfSpaces( constraints ) );
+  CHECK( constraints.size() == 7 ); // three edges and two affine equations
+
+  const auto check = [&]( const Hull::AmbientPolytope& polytope )
+    {
+      REQUIRE( polytope.isValid() );
+      for ( const auto& vertex : triangle ) CHECK( polytope.isInside( vertex ) );
+      CHECK( polytope.isInside( midpoint ) );
+      CHECK_FALSE( polytope.isInside( outsideSpan ) );
+      CHECK( polytope.count() == 4 );
+    };
+  check( hull.makeAmbientPolytope() );
+  check( Helper::computeLatticePolytope( triangle ) );
+
+  // Exercise the non-simplex fallback even after removal of duplicates.
+  const std::vector<Point> parallelogram{
+    o, o + u, o + v, outsideTriangle, midpoint, o + Point{ 2, 2, 2, 0 } };
+  const auto polytope = Helper::computeLatticePolytope( parallelogram );
+  REQUIRE( polytope.isValid() );
+  CHECK( polytope.isInside( outsideTriangle ) );
+  CHECK_FALSE( polytope.isInside( outsideSpan ) );
+  CHECK( polytope.count() == 5 );
+}
+
+TEST_CASE( "Ambient constraints also handle empty hulls, points and segments",
+           "[generic_lattice_convex_hull][convexity_helper]" )
+{
+  using Hull = DGtal::GenericLatticeConvexHull<4>;
+  using Helper = DGtal::ConvexityHelper<4, DGtal::int64_t, DGtal::int64_t>;
+  using Point = Hull::Point;
+  Hull hull;
+  Hull::AmbientHalfSpaces constraints;
+  REQUIRE( hull.compute( std::vector<Point>{} ) );
+  CHECK_FALSE( hull.getAmbientHalfSpaces( constraints ) );
+  const Point o{ 4, -3, 5, 7 };
+  REQUIRE( hull.compute( std::vector<Point>{ o, o } ) );
+  REQUIRE( hull.getAmbientHalfSpaces( constraints ) );
+  CHECK( constraints.size() == 8 );
+  CHECK( hull.makeAmbientPolytope().count() == 1 );
+
+  const Point step{ 2, -3, 0, 0 };
+  const std::vector<Point> segment{ o, o + 4 * step, o + 2 * step };
+  REQUIRE( hull.compute( segment ) );
+  REQUIRE( hull.getAmbientHalfSpaces( constraints ) );
+  CHECK( constraints.size() == 8 ); // two endpoints and three affine equations
+  const auto polytope = Helper::computeLatticePolytope( segment );
+  REQUIRE( polytope.isValid() );
+  CHECK( polytope.isInside( o + step ) );
+  CHECK_FALSE( polytope.isInside( o + Point{ 1, -1, 0, 0 } ) );
+  CHECK( polytope.count() == 5 );
 }

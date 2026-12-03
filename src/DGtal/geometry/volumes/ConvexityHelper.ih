@@ -30,6 +30,7 @@
 //////////////////////////////////////////////////////////////////////////////
 #include <cstdlib>
 #include "DGtal/kernel/IntegerConverter.h"
+#include "DGtal/geometry/tools/GenericLatticeConvexHull.h"
 //////////////////////////////////////////////////////////////////////////////
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -54,11 +55,14 @@ DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::computeSimplex
       X = PointRange( S.cbegin(), S.cend() );
     }
   else X = input_points;
+  if ( X.empty() ) return LatticePolytope();
+  if ( X.size() == 1 || ( X.size() == 2 && X[0] == X[1] ) )
+    return computeReducedLatticePolytope( X );
   LatticePolytope P( X.cbegin(), X.cend() );
   if ( P.nbHalfSpaces() != 0 )
     return P;
   else
-    return computeDegeneratedLatticePolytope( X );
+    return computeReducedLatticePolytope( X );
 }
 
 //-----------------------------------------------------------------------------
@@ -68,112 +72,23 @@ DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::
 computeDegeneratedLatticePolytope
 ( PointRange& input_points )
 {
-  typedef typename LatticePolytope::Domain     Domain;
-  typedef typename LatticePolytope::HalfSpace  PolytopeHalfSpace;
-  typedef QuickHull< LatticeConvexHullKernel > ConvexHull;
-  typedef typename ConvexHull::HalfSpace       ConvexHullHalfSpace;
+  return computeReducedLatticePolytope( input_points );
+}
 
-  // Rewrite computeDegeneratedLatticePolytope using AffineSubset
-  typedef PointVector<dim, InternalInteger>   InternalPoint;
-  typedef AffineGeometry<InternalPoint>        Affine;
-  auto  indices   = Affine::affineSubset( input_points );
-  auto  ref_basis = Affine::affineBasis ( input_points, indices );
-  auto  ref       = ref_basis.first;
-  auto& basis     = ref_basis.second;
-  if ( basis.size() >= dimension )
-    {
-      trace.error() << "[ConvexityHelper::computeDegeneratedLatticePolytope]"
-                    << " Weird error: found initial full dimensional simplex" << std::endl;
-      return LatticePolytope();
-    }
-  if ( basis.size() == 0 )
-    { // Polytope is degenerated to one point (nD)
-      PointRange X = { ref };
-      return LatticePolytope( X.cbegin(), X.cend() );
-    }
-  if ( basis.size() == 1 )
-    { // Polytope is a 1-dimensional straight segment (nD).
-      // Find the two extremal points.
-      std::vector< InternalInteger > alpha( input_points.size() );
-      for ( std::size_t i = 0; i < input_points.size(); i++ )
-        alpha[ i ] = basis[ 0 ].dot( input_points[ i ] - ref );
-      Index a = 0, b = 0;
-      for ( std::size_t i = 1; i < input_points.size(); i++ )
-        {
-          if ( alpha[ i ] < alpha[ a ] ) a = i;
-          if ( alpha[ i ] > alpha[ b ] ) b = i;
-        }
-      PointRange X = { input_points[ a ], input_points[ b ] };
-      return LatticePolytope( X.cbegin(), X.cend() );
-    }
-  if ( basis.size()+1 != dimension )
-    {
-      trace.error() << "[ConvexityHelper::computeDegeneratedLatticePolytope] "
-                    << "computation of a " << basis.size() << "-dimensional polytope"
-                    << " in " << dimension << "D is not implemented yet." << std::endl;
-      return LatticePolytope();
-    }
-  // Polytope is d-1 dimensional (nD)
-  // Compute an independent vector to the basis (one of the canonic vector)
-  Point e = Affine::template independentVector<Point>( basis );
-  // Compute an orthogonal vector to the basis
-  Affine::completeBasis( basis, true );
-  InternalPoint n = basis.back(); // used to compute the two half-spaces that sandwich the polytope
-
-  // Compute domain
-  Point l = input_points[ 0 ];
-  Point u = input_points[ 0 ];
-  for ( const auto& p : input_points ) {
-    l = l.inf( p );
-    u = u.sup( p );
-  }
-  Domain domain( l, u );
-
-  // We complete the affine subset so that it is full dimensional.
-  // We could use `ref + n` but it induces bigger integers.
-  // Now the set of input points should be full dimensional.
-  input_points.push_back( ref + e );
-
-  // Compute convex hull
-  ConvexHull hull;
-  hull.setInput( input_points, false );
-  const auto target = ConvexHull::Status::FacetsCompleted;
-  // the array `indices` provides the initial full dimensional simplex,
-  // if we had the last point.
-  indices.push_back( input_points.size() - 1 );
-  bool ok_init = hull.setInitialSimplex( indices );
-  if ( ! ok_init )
-    {
-      std::cerr << "[ConvexityHelper::computeDegeneratedLatticePolytope]"
-                << "Weird error in hull.setInitialSimplex" << std::endl;
-      return LatticePolytope();
-    }
-  bool ok_hull = hull.computeConvexHull( target );
-  if ( ! ok_hull )
-    {
-      std::cerr << "[ConvexityHelper::computeDegeneratedLatticePolytope]"
-                << "Weird error in hull.computeConvexHull" << std::endl;
-      return LatticePolytope();
-    }
-  // Initialize polytope
-  std::vector< ConvexHullHalfSpace > HS;
-  std::vector< PolytopeHalfSpace >   PHS;
-  hull.getFacetHalfSpaces( HS );
-  PHS.reserve( HS.size()+2 );
-  for ( auto& H : HS ) {
-    Vector  N;
-    Integer nu;
-    for ( Dimension ii = 0; ii < dim; ++ii )
-      N[ ii ] = IntegerConverter< dimension, Integer >::cast( H.internalNormal()[ ii ] );
-    nu = IntegerConverter< dimension, Integer >::cast( H.internalIntercept() );
-    PHS.emplace_back( N, nu );
-  }
-  // Add top constraint.
-  Vector tn = IntegerConverter< dimension, Integer >::cast( n );
-  Integer nu0 = input_points[ 0 ].dot( tn );
-  PHS.emplace_back( tn, nu0 );
-  return LatticePolytope( domain, PHS.cbegin(), PHS.cend(),
-                          false, false );
+//-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::LatticePolytope
+DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::
+computeReducedLatticePolytope
+( const PointRange& input_points )
+{
+  GenericLatticeConvexHull<dim, Integer, InternalInteger> hull;
+  if ( ! hull.compute( input_points ) ) return LatticePolytope();
+  // Preserve the established summable segment representations in 2D and 3D.
+  if constexpr ( dim == 2 || dim == 3 )
+    if ( hull.affine_dimension == 1 )
+      return LatticePolytope( hull.positions.cbegin(), hull.positions.cend() );
+  return hull.makeAmbientPolytope();
 }
 
 //-----------------------------------------------------------------------------
@@ -383,182 +298,7 @@ DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::
 computeDegeneratedConvexHullVertices
 ( PointRange& input_points )
 {
-  typedef QuickHull< LatticeConvexHullKernel > ConvexHull;
-
-  // Rewrite computeDegeneratedLatticePolytope using AffineSubset
-  typedef PointVector<dim, TInternalInteger>   InternalPoint;
-  typedef AffineGeometry<InternalPoint>        Affine;
-  auto  indices   = Affine::affineSubset( input_points );
-  auto  ref_basis = Affine::affineBasis ( input_points, indices );
-  auto  ref       = ref_basis.first;
-  auto& basis     = ref_basis.second;
-  if ( basis.size() >= dimension )
-    {
-      trace.error() << "[ConvexityHelper::computeDegeneratedLatticePolytope]"
-                    << " Weird error: found initial full dimensional simplex" << std::endl;
-      return PointRange();
-    }
-  if ( basis.size() == 0 )
-    { // Polytope is degenerated to one point (nD)
-      PointRange X = { ref };
-      return X;
-    }
-  if ( basis.size() == 1 )
-    { // Polytope is a 1-dimensional straight segment (nD).
-      // Find the two extremal points.
-      std::vector< InternalInteger > alpha( input_points.size() );
-      for ( std::size_t i = 0; i < input_points.size(); i++ )
-        alpha[ i ] = basis[ 0 ].dot( input_points[ i ] - ref );
-      Index a = 0, b = 0;
-      for ( std::size_t i = 1; i < input_points.size(); i++ )
-        {
-          if ( alpha[ i ] < alpha[ a ] ) a = i;
-          if ( alpha[ i ] > alpha[ b ] ) b = i;
-        }
-      PointRange X = { input_points[ a ], input_points[ b ] };
-      return X;
-    }
-  if ( basis.size()+1 != dimension )
-    {
-      trace.error() << "[ConvexityHelper::computeDegeneratedLatticePolytope] "
-                    << "computation of a " << basis.size() << "-dimensional polytope"
-                    << " in " << dimension << "D is not implemented yet." << std::endl;
-      return PointRange();
-    }
-  // Polytope is d-1 dimensional (nD)
-
-  // old code
-  // typedef QuickHull< LatticeConvexHullKernel > ConvexHull;
-  // // input_points is a range of points with no duplicates, but which
-  // // seems to be not full dimensional.
-  // if ( input_points.size() <= 1 )
-  //   return input_points;
-  // // At least 1-dimensional
-  // std::vector< Vector >  basis;
-  // std::vector< Integer > alpha;
-  // basis.push_back( input_points[ 1 ] - input_points[ 0 ] );
-  // const auto n0 = basis[ 0 ].norm();
-  // alpha.push_back( Integer( 0 ) );
-  // alpha.push_back( basis[ 0 ].dot( basis[ 0 ] ) );
-  // Index i = 2;
-  // while ( i < input_points.size() ) {
-  //   Vector v = input_points[ i ] - input_points[ 0 ];
-  //   alpha.push_back( basis[ 0 ].dot( v ) );
-  //   const auto ni = v.norm();
-  //   const double alignment =
-  //     fabs( fabs( NumberTraits< Integer >::castToDouble( alpha.back() ) )
-  //           - ( n0 * ni ) );
-  //   if ( alignment > 1e-8 ) break;
-  //   i++;
-  // }
-  // if ( i == input_points.size() )
-  //   { // 1-dimensional
-  //     Index a = 0, b = 0;
-  //     for ( i = 1; i < input_points.size(); i++ )
-  //       {
-  //         if ( alpha[ i ] < alpha[ a ] ) a = i;
-  //         if ( alpha[ i ] > alpha[ b ] ) b = i;
-  //       }
-  //     PointRange X( 2 );
-  //     X[ 0 ] = input_points[ a ];
-  //     X[ 1 ] = input_points[ b ];
-  //     return X;
-  //   }
-  // // at least 2-dimensional
-  // ASSERT( dimension > 1 );
-  // if ( dimension == 2 )
-  //   {
-  //     std::cerr << "[ConvexityHelper::computeDegeneratedConvexHullVertices]"
-  //               << " Weird error: found initial full dimensional simplex" << std::endl;
-  //     return PointRange();
-  //   }
-  // if ( dimension >= 4 )
-  //   {
-  //     std::cerr << "[ConvexityHelper::computeDegeneratedConvexHullVertices]"
-  //               << "Degenerated lattice polytope in nD, n >= 4 is not implemented"
-  //               << std::endl;
-  //     return PointRange();
-  //   }
-
-  // Compute an independent vector to the basis (one of the canonic vector)
-  Point e = Affine::template independentVector<Point>( basis );
-  if ( e == Point::zero )
-    {
-      std::cerr << "[ConvexityHelper::computeDegeneratedConvexHullVertices]"
-                << "Weird numerical error, the basis is not full dimensional and there is no independent canonic vector !"
-                << std::endl;
-      return PointRange();
-    }
-  // We complete the affine subset so that it is full dimensional.
-  // Now the set of input points should be full dimensional.
-  input_points.push_back( ref + e );
-  // Compute convex hull
-  ConvexHull hull;
-  hull.setInput( input_points, false );
-  const auto target = ConvexHull::Status::VerticesCompleted; //< to get vertices
-  // the array `indices` provides the initial full dimensional simplex,
-  // if we had the last point.
-  indices.push_back( input_points.size() - 1 );
-  bool ok_init = hull.setInitialSimplex( indices );
-  if ( ! ok_init )
-    {
-      std::cerr << "[ConvexityHelper::computeDegeneratedLatticePolytope]"
-                << "Weird error in hull.setInitialSimplex" << std::endl;
-      return PointRange();
-    }
-  bool ok_hull = hull.computeConvexHull( target );
-  if ( ! ok_hull )
-    {
-      std::cerr << "[ConvexityHelper::computeDegeneratedLatticePolytope]"
-                << "Weird error in hull.computeConvexHull" << std::endl;
-      return PointRange();
-    }
-
-  // old code
-  // basis.push_back( input_points[ i ] - input_points[ 0 ] );
-  // Vector n = detail::BoundedLatticePolytopeSpecializer< dimension, Integer>
-  //   ::crossProduct( basis[ 0 ], basis[ 1 ] );
-  // if ( n == Vector::zero )
-  //   {
-  //     std::cerr << "[ConvexityHelper::computeDegeneratedConvexHullVertices]"
-  //               << "Weird numerical error, u . v != |u| |v| but u x v != 0"
-  //               << std::endl;
-  //     return PointRange();
-  //   }
-  // // Now the set of input points should be full dimensional.
-  // input_points.push_back( input_points[ 0 ] + n );
-  // // Compute convex hull
-  // ConvexHull hull;
-  // hull.setInput( input_points, false );
-  // const auto target = ConvexHull::Status::VerticesCompleted;
-  // IndexRange full_splx = { 0, 1, i, input_points.size() - 1 };
-  // bool ok_init = hull.setInitialSimplex( full_splx );
-  // if ( ! ok_init )
-  //   {
-  //     std::cerr << "[ConvexityHelper::computeDegeneratedConvexHullVertices]"
-  //               << "Weird error in hull.setInitialSimplex" << std::endl;
-  //     return PointRange();
-  //   }
-  // bool ok_hull = hull.computeConvexHull( target );
-  // if ( ! ok_hull )
-  //   {
-  //     std::cerr << "[ConvexityHelper::computeDegeneratedConvexHullVertices]"
-  //               << "Weird error in hull.computeConvexHull" << std::endl;
-  //     return PointRange();
-  //   }
-
-  // Get convex hull vertices and remove top point
-  PointRange X;
-  hull.getVertexPositions( X );
-  const std::size_t nX = X.size();
-  for ( std::size_t j = 0; j < nX; j++ )
-    if ( X[ j ] == input_points.back() )
-      {
-        X[ j ] = X.back();
-        break;
-      }
-  X.resize( nX - 1 );
-  return X;
+  return computeConvexHullVertices( input_points );
 }
 
 //-----------------------------------------------------------------------------
@@ -576,8 +316,18 @@ computeLatticePolytope
   typedef typename ConvexHull::HalfSpace       ConvexHullHalfSpace;
   typedef typename ConvexHull::Ridge           Ridge;
   if ( input_points.empty() ) return LatticePolytope();
-  if ( input_points.size() <= ( dimension + 1) )
-    return computeSimplex( input_points, remove_duplicates );
+  const auto warnIfNotSummable = [make_minkowski_summable]( const LatticePolytope& polytope )
+    {
+      if ( make_minkowski_summable && ! polytope.canBeSummed() )
+        trace.warning() << "[ConvexityHelper::computeLatticePolytope]"
+                        << " Minkowski summability is unavailable for this hull.\n";
+    };
+  if ( input_points.size() <= dimension + 1 )
+    {
+      auto polytope = computeSimplex( input_points, remove_duplicates );
+      warnIfNotSummable( polytope );
+      return polytope;
+    }
   // Compute domain
   Point l = input_points[ 0 ];
   Point u = input_points[ 0 ];
@@ -590,13 +340,19 @@ computeLatticePolytope
   Domain domain( l, u );
   // Compute convex hull
   ConvexHull hull;
-  hull.setInput( input_points, remove_duplicates );
   const auto target = ( make_minkowski_summable && dimension == 3 )
     ? ConvexHull::Status::VerticesCompleted
     : ConvexHull::Status::FacetsCompleted;
-  bool ok = hull.computeConvexHull( target );
-  if ( ! ok ) // set of points is not full dimensional
-    return computeDegeneratedLatticePolytope( hull.points );
+  if ( ! hull.setInput( input_points, remove_duplicates )
+       || ! hull.computeConvexHull( target ) )
+    {
+      // Only a rank failure warrants retrying the hull in its affine span.
+      if ( hull.status() != ConvexHull::Status::NotFullDimensional )
+        return LatticePolytope();
+      auto polytope = computeReducedLatticePolytope( hull.points );
+      warnIfNotSummable( polytope );
+      return polytope;
+    }
   // Initialize polytope
   std::vector< ConvexHullHalfSpace > HS;
   std::vector< PolytopeHalfSpace >   PHS;
@@ -681,12 +437,16 @@ computeConvexHullVertices
   typedef QuickHull< LatticeConvexHullKernel > ConvexHull;
   PointRange positions;
   ConvexHull hull;
-  hull.setInput( input_points, remove_duplicates );
-  bool ok = hull.computeConvexHull( ConvexHull::Status::VerticesCompleted );
-  if ( !ok )
+  if ( input_points.empty() ) return positions;
+  if ( ! hull.setInput( input_points, remove_duplicates )
+       || ! hull.computeConvexHull( ConvexHull::Status::VerticesCompleted ) )
     {
-      PointRange Z( input_points );
-      return computeDegeneratedConvexHullVertices( Z );
+      if ( hull.status() != ConvexHull::Status::NotFullDimensional )
+        return positions;
+      GenericLatticeConvexHull<dim, Integer, InternalInteger> reducedHull;
+      if ( reducedHull.compute( input_points ) )
+        positions.swap( reducedHull.positions );
+      return positions;
     }
   hull.getVertexPositions( positions );
   return positions;

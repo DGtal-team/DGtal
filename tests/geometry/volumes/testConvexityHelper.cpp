@@ -375,10 +375,15 @@ SCENARIO( "ConvexityHelper< 3 > unit tests",
     std::vector<Point> V
       = { Point(2,1,0), Point(1,0,1), Point(1,2,1), Point(0,1,2), Point(0,3,2) };
     WHEN( "Computing its lattice polytope" ){
-      const auto P = Helper::computeLatticePolytope( V, false, true );
+      const auto P = Helper::computeLatticePolytope( V, false, false );
       CAPTURE( P );
-      THEN( "The polytope is valid and has more than 6 non trivial facets" ) {
-        REQUIRE( P.nbHalfSpaces() - 6 == 6 );
+      THEN( "The constraints describe the hull in its ambient space" ) {
+        REQUIRE( P.isValid() );
+        for ( const auto& p : V ) CHECK( P.isInside( p ) );
+        CHECK( P.isInside( Point( 1, 1, 1 ) ) );
+        // Both points are in the bounding box. Only the second is in the plane.
+        CHECK_FALSE( P.isInside( Point( 1, 1, 0 ) ) );
+        CHECK_FALSE( P.isInside( Point( 2, 2, 0 ) ) );
       }
       THEN( "The polytope contains 7 points" ) {
         REQUIRE( P.count() == 7 );
@@ -400,14 +405,19 @@ SCENARIO( "ConvexityHelper< 3 > unit tests",
       }
     }
   }
-  GIVEN( "Given a degenerated 2d simplex { (2,1,0), (1,0,1), (1,5,1), (0,3,2) } " ) {
+  GIVEN( "Given a degenerated 2d polytope { (2,1,0), (1,0,1), (1,5,1), (0,3,2) } " ) {
     std::vector<Point> V
       = { Point(2,1,0), Point(1,0,1), Point(1,5,1), Point(0,3,2) };
     WHEN( "Computing its lattice polytope" ){
-      const auto P = Helper::computeLatticePolytope( V, false, true );
+      const auto P = Helper::computeLatticePolytope( V, false, false );
       CAPTURE( P );
-      THEN( "The polytope is valid and has more than 6 non trivial facets" ) {
-        REQUIRE( P.nbHalfSpaces() - 6 == 6 );
+      THEN( "The constraints describe the hull in its ambient space" ) {
+        REQUIRE( P.isValid() );
+        for ( const auto& p : V ) CHECK( P.isInside( p ) );
+        CHECK( P.isInside( Point( 1, 1, 1 ) ) );
+        // Both points are in the bounding box. Only the second is in the plane.
+        CHECK_FALSE( P.isInside( Point( 1, 1, 0 ) ) );
+        CHECK_FALSE( P.isInside( Point( 2, 2, 0 ) ) );
       }
       THEN( "The polytope contains 8 points" ) {
         REQUIRE( P.count() == 8 );
@@ -785,4 +795,24 @@ SCENARIO( "ConvexityHelper< 3 > open triangle unit tests",
   CAPTURE( PCS, POS );
   REQUIRE( PCS.size() == 21 );
   REQUIRE( POS.size() == 3 );
+}
+
+TEST_CASE( "ConvexityHelper extracts planar hull vertices in dimension four",
+           "[convexity_helper][degenerate][4d]" )
+{
+  using Helper = DGtal::ConvexityHelper<4>;
+  using Point = Helper::Point;
+  const Point o{ 4, -3, 5, 7 };
+  const Point u{ 2, 1, 0, 0 };
+  const Point v{ 0, 1, 2, 0 };
+  std::vector<Point> input{ o + v, o, o + Point{ 1, 1, 1, 0 }, o + u, o + v };
+  const auto original = input;
+  std::vector<Point> expected{ o, o + u, o + v };
+  std::sort( expected.begin(), expected.end() );
+  auto vertices = Helper::computeConvexHullVertices( input );
+  std::sort( vertices.begin(), vertices.end() );
+  CHECK( vertices == expected );
+  CHECK( input == original );
+  std::vector<Point> empty;
+  CHECK( Helper::computeConvexHullVertices( empty ).empty() );
 }

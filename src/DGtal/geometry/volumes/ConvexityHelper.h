@@ -191,23 +191,17 @@ namespace DGtal
     // static
     // std::tuple< IndexRange, std::vector< IndexRange >, PointRange, Dimension >
 
-    /// Computes and returns a halfspace representation of the tightiest lattice
-    /// polytope enclosing all the given input lattice points.
+    /// Computes the closed convex hull as a bounded lattice polytope
+    /// in ambient coordinates, including hulls of reduced affine dimension.
     ///
     /// @param[in] input_points the range of input lattice points.
+    /// @param[in] remove_duplicates set to true if the input has duplicates.
+    /// @param[in] make_minkowski_summable requests additional constraints
+    /// for axis-aligned Minkowski sums where supported. Query
+    /// BoundedLatticePolytope::canBeSummed before performing these sums.
     ///
-    /// @param[in] remove_duplicates should be set to 'true' if the
-    /// input data has duplicates.
-    ///
-    /// @param[in] make_minkowski_summable Other constraints are added
-    /// so that we can perform axis aligned Minkowski sums on this
-    /// polytope. Useful for checking full convexity (see
-    /// moduleDigitalConvexity).
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the given range of points,
-    /// or an empty range if the dimension is greater than 3 and the
-    /// given range of points is not full dimensional.
+    /// @return the ambient H-representation, or an empty polytope on
+    /// empty input or hull computation failure.
     static
     LatticePolytope
     computeLatticePolytope( const PointRange& input_points,
@@ -329,47 +323,23 @@ namespace DGtal
     computeSimplex( const PointRange& input_points,
                     bool remove_duplicates = true );
 
-    /// Computes the lattice polytope enclosing a range of distinct
-    /// points, arranged such that they do not form a full dimensional
-    /// polytope.
-    ///
-    /// @note Called internally by
-    /// ConvexityHelper::computeLatticePolytope and
-    /// ConvexityHelper::computeSimplex.
-    ///
-    /// @note This function works for dimension no greater than 3.
-    ///
-    /// @param[in,out] input_points a range of distinct points, which
-    /// may be changed by the method. More precisely a point may be
-    /// added (in 3D) to complete the set of points so that it forms a
-    /// full dimensional polytope.
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the given range of points,
-    /// or an empty polytope if the given range of points was not full
-    /// dimensional and dimension was greater than 3.
+    /// Compatibility entry point for building an ambient half-space representation.
+    /// Uses the saturated affine coordinates of GenericLatticeConvexHull
+    /// and supports arbitrary affine rank.
+    /// @param[in] input_points the input points. The reference is kept
+    /// for compatibility and the points are not modified.
+    /// @return the closed hull, or an empty polytope on empty input or failure.
+    /// @deprecated Use ConvexityHelper::computeLatticePolytope.
+    [[deprecated("Use computeLatticePolytope instead")]]
     static
     LatticePolytope
     computeDegeneratedLatticePolytope( PointRange& input_points );
 
-    /// Computes the vertices of the tightiest lattice polytope enclosing a
-    /// range of distinct points, arranged such that they do not form
-    /// a full dimensional polytope.
-    ///
-    /// @note Called internally by
-    /// ConvexityHelper::computeLatticePolytopeVertices.
-    ///
-    /// @note This function works for dimension no greater than 3.
-    ///
-    /// @param[in,out] input_points a range of distinct points, which
-    /// may be changed by the method. More precisely a point may be
-    /// added (in 3D) to complete the set of points so that it forms a
-    /// full dimensional polytope.
-    ///
-    /// @return the vertices of the tightiest bounded lattice polytope
-    /// including the given range of points,
-    /// or an empty set of vertices if the given range of points was not full
-    /// dimensional and dimension was greater than 3.
+    /// Compatibility entry point for computeConvexHullVertices.
+    /// @param[in] input_points the points, left unchanged.
+    /// @return the vertices of the convex hull, at any affine rank.
+    /// @deprecated Use ConvexityHelper::computeConvexHullVertices.
+    [[deprecated("Use computeConvexHullVertices instead")]]
     static
     PointRange
     computeDegeneratedConvexHullVertices( PointRange& input_points );
@@ -680,6 +650,13 @@ namespace DGtal
                                   std::vector< IndexRange >& face_vertices );
 
     /// @}
+
+  private:
+    /// Builds the ambient representation for a reduced-rank hull,
+    /// preserving the specialized summable segment representations.
+    /// @param[in] input_points the input lattice points.
+    /// @return the closed hull, or an empty polytope on empty input or failure.
+    static LatticePolytope computeReducedLatticePolytope( const PointRange& input_points );
 
   }; // class ConvexityHelper
 

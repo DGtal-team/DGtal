@@ -540,13 +540,14 @@ You can have a look at exampleRationalBallDelaunay3D.cpp for a complete example,
 
 \image html exampleRationalBallDelaunay3D-100.jpg "Delaunay cell decomposition of 100 randomly chosen points in a 3D ball with radius 10, with precision 100 and retraction 0.25"
 
-@section dgtal_quickhull_sec4 Generic convex hulls
+@section dgtal_quickhull_sec4 Generic lattice convex hulls
 
-Since 2.0, you can compute the convex hull of any input set of point
-\a X in any dimension, whatever the affine dimension of \a X. The core
-class is GenericLatticeConvexHull, parameterized by the dimension of
-input points, the coordinate type for points and a type for internal
-computations and output.
+Since 2.0, GenericLatticeConvexHull computes the convex hull of a set
+of integer points of any affine dimension. Its template parameters
+specify the ambient dimension, the coordinate type for input and
+output points, and the integer type used for internal computations.
+Call GenericLatticeConvexHull::compute with the input points before
+using the hull or counting its lattice points.
 
 Its use is quite simple. The following example draws at random 100000
 sets of 3-9 points in 3D, and computes the proportions of the affine
@@ -562,40 +563,40 @@ It outputs
 77.5% are 3-dimensional #V=6.41 #F=8.62 (77513/77513)
 \endverbatim
 
-Essentially, you call method GenericLatticeConvexHull::compute with an
-input set of points and the instantiated GenericLatticeConvexHull
-object holds the convex hull in its following public data members:
+@subsection dgtal_quickhull_generic_coordinates Hull data and coordinate systems
 
-- GenericLatticeConvexHull::affine_dimension The affine dimension of
-  the input set.
+After GenericLatticeConvexHull::compute succeeds, the following
+members describe the hull.
 
-- GenericLatticeConvexHull::positions The positions of the
-  verticesfacets (a subset of the input points).
+- GenericLatticeConvexHull::affine_dimension is the affine dimension
+  of the input, with -1 for an empty set and 0 for a singleton.
+- GenericLatticeConvexHull::points stores the input points in their
+  original order, converted to the chosen coordinate type.
+- GenericLatticeConvexHull::positions stores the hull vertices in
+  ambient coordinates. GenericLatticeConvexHull::vertex2point maps
+  each vertex to an index in the original input.
+- GenericLatticeConvexHull::facets lists each facet by indices into
+  GenericLatticeConvexHull::positions.
+- GenericLatticeConvexHull::projected_points stores one entry per input
+  point, in input order. For a full-dimensional hull, these are the
+  original coordinates. In lower dimension \f$r\f$, the first
+  \f$r\f$ entries are the saturated lattice coordinates and the
+  remaining entries are zero.
+- GenericLatticeConvexHull::affine_lattice_basis holds the saturated
+  coordinate map for a nonempty hull of reduced dimension. Pass the
+  first \f$r\f$ coordinates of a projected point to
+  AffineLatticeBasis::recompose to recover its ambient position.
+- GenericLatticeConvexHull::affine_basis describes the affine span in
+  echelon form. In reduced dimension, use the saturated map to
+  interpret GenericLatticeConvexHull::projected_points.
+- GenericLatticeConvexHull::projected_dilation is retained for
+  compatibility and equals 1 after computation.
 
-- GenericLatticeConvexHull::facets The range giving for each facet the
-  indices of its vertices.
-
-- GenericLatticeConvexHull::points The set of input points, indexed as
-  in the input, possibly converted into the chosen coordinate type.
-
-- GenericLatticeConvexHull::vertex2point The indices of the vertices
-  of the convex hull in the input set.
-
-- GenericLatticeConvexHull::projected_points The set of projected
-  input points, indexed as in the input, converted into the chosen
-  coordinate type. If the affine dimension \a k is equal to the
-  ambient dimension \a n, then it is equal to
-  GenericLatticeConvexHull::points. Otherwise the last \f$ n-k \f$
-  coordinates are null).
-
-- GenericLatticeConvexHull::affine_basis The affine basis used for
-  projection (identity if the convex hull is full dimensional,
-  otherwise a basis in reduced echelon form).
-
-
-You may yave a look at exampleGenericLatticeConvexHull3D.cpp and
-exampleGenericLatticeConvexHull4D.cpp for examples of use of this
-class.
+See \ref moduleAffineGeometry for the distinction between an affine
+basis and a saturated lattice basis. The programs
+exampleGenericLatticeConvexHull3D.cpp and
+exampleGenericLatticeConvexHull4D.cpp illustrate hulls of different
+affine dimensions.
 
 <table>
 <tr><td>
@@ -614,30 +615,60 @@ class.
 
 
 
-You may also count the number of lattice points within the convex
-polytope spanned by the computed convex hull.
+@subsection dgtal_quickhull_generic_count Counting lattice points
 
-- GenericLatticeConvexHull::count() Returns the number of integer points
-  lying within the convex hull polytope.
+Since 2.3, the reduced hull and its counter use saturated lattice
+coordinates. The change of coordinates gives a bijection between
+the ambient integer points of the affine span and \f$\mathbb Z^r\f$.
+The resulting counts are exact within the supported integer range.
+Full-dimensional hulls use the ambient lattice directly.
 
-- GenericLatticeConvexHull::countInterior() Returns the number of
-  integer points lying within the interior of the convex hull polytope.
+Before 2.3, a reduced projection could change the lattice being
+counted. Even a projected dilation of 1 only implied that the
+supplied input points had integral projected coordinates.
 
-- GenericLatticeConvexHull::countBoundary() Returns the number of
-  integer points lying on the convex hull boundary of the polytope.
+- GenericLatticeConvexHull::count counts all integer points of the
+  closed hull.
+- GenericLatticeConvexHull::countInterior counts the integer points
+  in the relative interior for positive affine dimension.
+- GenericLatticeConvexHull::countBoundary counts the integer points
+  on the relative boundary for positive affine dimension.
+- GenericLatticeConvexHull::countUpTo returns the smaller of the
+  exact count and the supplied nonnegative limit.
 
-- GenericLatticeConvexHull::countUpTo Returns the
-  number of integer points within the polytope up to some maximum
-  number \a max. For instance, a d-dimensional simplex that contains
-  no integer points in its interior contains only d+1 points. If there
-  is more, you know that the simplex has a non empty interior.
+An empty hull contributes zero points. The rank-zero convention
+counts a singleton as one boundary point and zero interior points.
 
-@warning Counting results are valid only if
-GenericLatticeConvexHull::proj_dilation is equal to 1 (i.e. the affine
-basis for the projection was obtained through an unimodular
-transformation). Otherwise the result is greater or equal to the
-expected number.
+The following triangle has three vertices and four integer points
+in its affine span and hull. The fourth point is the midpoint
+\f$(1,1,1)\f$ on the edge between the last two vertices.
 
+@code{.cpp}
+#include <cassert>
+#include <vector>
+#include "DGtal/geometry/tools/GenericLatticeConvexHull.h"
+
+int main()
+{
+  using Hull = DGtal::GenericLatticeConvexHull<3>;
+  using Point = Hull::Point;
+  const std::vector<Point> triangle{ Point::zero, Point( 2, 1, 0 ),
+                                    Point( 0, 1, 2 ) };
+  Hull hull;
+  if ( ! hull.compute( triangle ) ) return 1;
+  assert( hull.affine_dimension == 2 );
+  assert( hull.positions.size() == 3 );
+  assert( hull.count() == 4 );
+  assert( hull.countInterior() == 0 );
+  assert( hull.countBoundary() == 4 );
+  assert( hull.countUpTo( 3 ) == 3 );
+
+  const auto& lattice = hull.affine_lattice_basis.value();
+  const Hull::InternalPoint midpoint( 1, 1, 1 );
+  const auto coordinates = lattice.coordinates( midpoint );
+  assert( lattice.recompose( coordinates ) == midpoint );
+}
+@endcode
 
 @section dgtal_quickhull_sec5 Further notes
 

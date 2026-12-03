@@ -41,6 +41,9 @@
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
 #include <iostream>
+#include <limits>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <queue>
@@ -48,7 +51,7 @@
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/SpaceND.h"
 #include "DGtal/geometry/tools/AffineGeometry.h"
-#include "DGtal/geometry/tools/AffineBasis.h"
+#include "DGtal/geometry/tools/AffineLatticeBasis.h"
 #include "DGtal/geometry/tools/QuickHull.h"
 #include "DGtal/geometry/tools/QuickHullKernels.h"
 #include "DGtal/geometry/volumes/BoundedLatticePolytope.h"
@@ -102,68 +105,35 @@ namespace DGtal
         lower_kernels.clear();
       }
 
-      /// @tparam TInputPoint any type of input points.
-      /// @param I a range of indices specifying an affine subset of \a X.
-      /// @param X the range of input points.
-      template <typename TInputPoint>
-      bool compute( const std::vector< Size >& I,
-                    const std::vector< TInputPoint >& X )
+      /// @param[in] I the indices of an affine simplex in the stored input.
+      bool compute( const std::vector< Size >& I )
       {
-        typedef TInputPoint InputPoint;
-        typedef AffineGeometry< InputPoint > Affine;
-        typedef AffineBasis< InputPoint >    Basis;
-        hull.clear();
-        polytope.clear();
-        if ( (I.size()-1) != dimension )
-          { // This kernel is not adapted => go to lower dimension
-            return lower_kernels.compute( I, X );
-          }
-        ptr_gen_qhull->affine_dimension = dimension;
-        auto& points    = ptr_gen_qhull->points;
+        if ( I.size() != dimension + 1 )
+          return lower_kernels.compute( I );
+
         auto& ppoints   = ptr_gen_qhull->projected_points;
         auto& positions = ptr_gen_qhull->positions;
         auto& v2p       = ptr_gen_qhull->vertex2point;
         auto& facets    = ptr_gen_qhull->facets;
-        auto& dilation  = ptr_gen_qhull->projected_dilation;
-        auto& aff_basis = ptr_gen_qhull->affine_basis;
-
-        Basis basis;
-        if ( dimension != ptr_gen_qhull->dimension )
-          { // Build the affine basis spanning the convex hull affine space.
-            if ( dimension == ptr_gen_qhull->dimension-1 )
-              { // codimension 1
-                // builds orthogonal vector
-                InputPoint normal;
-                functions::getOrthogonalVector( normal, X, I );
-                basis = Basis( X[0], normal, Basis::Type::ECHELON_REDUCED );
-              }
-            else
-              { // Generic case
-                basis = Basis( X, Basis::Type::SHORTEST_ECHELON_REDUCED );
-              }
-          }
-        // Build projected points on affine basis
-        dilation  = basis.projectPoints( proj_points, X );
+        ptr_gen_qhull->projectForHull( proj_points, I );
 
         // Compute convex hull using quickhull.
-        bool ok_input = hull.setInput( proj_points, false );
-        bool ok_hull  = hull.computeConvexHull( QHull::Status::VerticesCompleted );
-        if ( ! ok_hull || ! ok_input )
+        if ( ! hull.setInput( proj_points, true )
+             || ! hull.computeConvexHull( QHull::Status::VerticesCompleted ) )
           {
             trace.error() << "[GenericLatticeConvexHullComputers::compute]"
                           << " Error in quick hull computation.\n"
                           << "qhull=" << hull << "\n";
             return false;
           }
-        /// Copy back convex hull in initial space.
-        points.resize( X.size() );
-        for ( Size i = 0; i < points.size(); i++ )
-          points[ i ] = Affine::transform( X[ i ] );
+        // Copy back the hull using indices into the original input.
+        const auto& points = ptr_gen_qhull->points;
         hull.getVertex2Point( v2p );
         hull.getFacetVertices( facets );
+        for ( auto& i : v2p ) i = hull.comp2input[i];
         positions.resize( v2p.size() );
         for ( Size i = 0; i < positions.size(); i++ )
-          positions[ i ] = X[ v2p[ i ] ];
+          positions[ i ] = points[ v2p[ i ] ];
         ppoints.resize( proj_points.size() );
         for ( Size i = 0; i < ppoints.size(); i++ )
           {
@@ -171,10 +141,21 @@ namespace DGtal
             for ( Dimension j = 0; j < Point::dimension; j++ )
               ppoints[ i ][ j ] = proj_points[ i ][ j ];
           }
-        aff_basis = AffineBasis<OutputPoint>( basis.origin(),
-                                              basis.basis(),
-                                              Basis::Type::SHORTEST_ECHELON_REDUCED,
-                                              true );
+        ptr_gen_qhull->affine_dimension = dimension;
+        return true;
+      }
+
+      /// Appends the lifted facet inequalities for the active rank.
+      bool appendAmbientFacets( typename Computer::AmbientHalfSpaces& result )
+      {
+        if ( ptr_gen_qhull->affine_dimension != dimension )
+          return lower_kernels.appendAmbientFacets( result );
+
+        std::vector<typename QHull::HalfSpace> halfSpaces;
+        if ( ! hull.getFacetHalfSpaces( halfSpaces ) || halfSpaces.empty() ) return false;
+        for ( const auto& halfSpace : halfSpaces )
+          ptr_gen_qhull->appendLiftedFacet( result, halfSpace.internalNormal(),
+                                           halfSpace.internalIntercept() );
         return true;
       }
 
@@ -185,7 +166,8 @@ namespace DGtal
         typedef typename LatticePolytope::Domain     Domain;
         typedef typename LatticePolytope::HalfSpace  PolytopeHalfSpace;
         typedef typename QHull::HalfSpace            ConvexHullHalfSpace;
-        typedef AffineGeometry< Point > Affine;
+        using Normal = typename Kernel::InternalVector;
+        using Affine = AffineGeometry<Normal>;
         if ( ptr_gen_qhull->affine_dimension != dimension )
           { // This kernel is not adapted => go to lower dimension
             return lower_kernels.makePolytope();
@@ -206,19 +188,23 @@ namespace DGtal
         // Initialize polytope
         std::vector< ConvexHullHalfSpace > HS;
         std::vector< PolytopeHalfSpace >   PHS;
-        hull.getFacetHalfSpaces( HS );
+        if ( ! hull.getFacetHalfSpaces( HS ) || HS.empty() ) return false;
         PHS.reserve( HS.size() );
-        for ( auto& H : HS ) {
-          Point  N;
-          Integer nu;
-          for ( Dimension i = 0; i < dimension; ++i )
-            N[ i ] = IntegerConverter< dimension, Integer >
-              ::cast( H.internalNormal()[ i ]  );
-          Point   Ns = Affine::simplifiedVector( N );
-          Integer g  = N.norm1() / Ns.norm1();
-          nu = IntegerConverter< dimension, Integer >::cast( H.internalIntercept() );
-          PHS.emplace_back( Ns, nu / g );
-        }
+        for ( const auto& H : HS )
+          {
+            const auto& normal = H.internalNormal();
+            const auto primitive = Affine::simplifiedVector( normal );
+            Dimension k = 0;
+            while ( k < dimension && primitive[k] == 0 ) ++k;
+            if ( k == dimension ) return false;
+            // Reduce the half-space before narrowing its coefficients.
+            const typename Kernel::InternalScalar divisor = normal[k] / primitive[k];
+            const typename Kernel::InternalScalar intercept = H.internalIntercept() / divisor;
+            Point coefficients;
+            for ( Dimension i = 0; i < dimension; ++i )
+              coefficients[i] = Computer::asCoordinate( primitive[i] );
+            PHS.emplace_back( coefficients, Computer::asCoordinate( intercept ) );
+          }
         polytope = LatticePolytope( domain, PHS.cbegin(), PHS.cend(), false, true );
         return polytope.isValid();
       }
@@ -238,7 +224,7 @@ namespace DGtal
           }
         // If polytope is not initialized returns error.
         if ( polytope.nbHalfSpaces() == 0 ) return -1;
-        return polytope.count();
+        return Computer::asCount( polytope.count() );
       }
 
       /// Computes the number of integer points lying within the interior of the polytope.
@@ -258,7 +244,7 @@ namespace DGtal
           }
         // If polytope is not initialized returns error.
         if ( polytope.nbHalfSpaces() == 0 ) return -1;
-        return polytope.countInterior();
+        return Computer::asCount( polytope.countInterior() );
       }
 
       /// Computes the number of integer points lying on the boundary of the polytope.
@@ -278,7 +264,7 @@ namespace DGtal
           }
         // If polytope is not initialized returns error.
         if ( polytope.nbHalfSpaces() == 0 ) return -1;
-        return polytope.countBoundary();
+        return Computer::asCount( polytope.countBoundary() );
       }
 
       /// Computes the number of integer points within the polytope up to
@@ -304,7 +290,8 @@ namespace DGtal
           }
         // If polytope is not initialized returns error.
         if ( polytope.nbHalfSpaces() == 0 ) return -1;
-        return polytope.countUpTo( max );
+        const std::size_t limit = Computer::countLimit( max );
+        return Computer::asCount( polytope.countUpTo( limit ) );
       }
 
 
@@ -346,67 +333,33 @@ namespace DGtal
       void clear()
       {
         proj_points.clear();
+        nb_in_hull = 0;
       }
 
-      /// @tparam TInputPoint any type of input points.
-      /// @param I a range of indices specifying an affine subset of \a X.
-      /// @param X the range of input points.
-      template <typename TInputPoint>
-      bool compute( const std::vector< Size >& I,
-                    const std::vector< TInputPoint >& X )
+      /// @param[in] I the indices of an affine simplex in the stored input.
+      bool compute( const std::vector< Size >& I )
       {
-        typedef TInputPoint InputPoint;
-        typedef AffineGeometry< InputPoint > Affine;
-        typedef AffineBasis< InputPoint >    Basis;
-        typedef std::size_t                  Index;
-
+        typedef std::size_t Index;
         auto& aff_dim   = ptr_gen_qhull->affine_dimension;
-        auto& points    = ptr_gen_qhull->points;
+        const auto& points = ptr_gen_qhull->points;
         auto& ppoints   = ptr_gen_qhull->projected_points;
         auto& positions = ptr_gen_qhull->positions;
         auto& v2p       = ptr_gen_qhull->vertex2point;
-        auto& facets    = ptr_gen_qhull->facets;
-        auto& dilation  = ptr_gen_qhull->projected_dilation;
-        auto& aff_basis = ptr_gen_qhull->affine_basis;
-        facets.clear(); // no facets
 
-        if ( (I.size()-1) != dimension )
-          { // This kernel is not adapted => lower dimension is either
-            // 0, ie. 1 point, or -1, ie. 0 points.
-            if ( ! X.empty() )
+        if ( I.size() != dimension + 1 )
+          {
+            if ( ! points.empty() )
               {
                 aff_dim = 0;
-                points.resize( X.size() );
-                for ( Size i = 0; i < points.size(); i++ )
-                  points[ i ] = Affine::transform( X[ i ] );
-                ppoints = points;
-                positions.resize( 1 );
-                positions[ 0 ] = X[ 0 ];
-                v2p.resize( 1 );
-                v2p[ 0 ]   = 0;
+                ptr_gen_qhull->initializeLatticeBasis( I );
+                ppoints.assign( points.size(), OutputPoint::zero );
+                positions.push_back( points.front() );
+                v2p.push_back( 0 );
                 nb_in_hull = 1;
-              }
-            else
-              {
-                aff_dim = -1;
-                points.clear();
-                ppoints.clear();
-                positions.clear();
-                v2p.clear();
-                nb_in_hull = 0;
               }
             return true;
           }
-        // Generic 1D case.
-        aff_dim = dimension;
-        Basis basis;
-        if ( dimension != ptr_gen_qhull->dimension )
-          {
-            // Build the affine basis spanning the convex hull affine space.
-            basis = Basis( X, Basis::Type::SHORTEST_ECHELON_REDUCED );
-          }
-        // Build projected points on affine basis
-        dilation  = basis.projectPoints( proj_points, X );
+        ptr_gen_qhull->projectForHull( proj_points, I );
         // Compute convex hull by looking at extremal points
         Index left  = 0;
         Index right = 0;
@@ -417,9 +370,6 @@ namespace DGtal
             else if ( proj_points[ i ][ 0 ] > proj_points[ right ][ 0 ] )
               right = i;
           }
-        points.resize( X.size() );
-        for ( Size i = 0; i < points.size(); i++ )
-          points[ i ] = Affine::transform( X[ i ] );
         ppoints.resize( proj_points.size() );
         for ( Size i = 0; i < ppoints.size(); i++ )
           {
@@ -430,16 +380,31 @@ namespace DGtal
         v2p[ 0 ] = left;
         v2p[ 1 ] = right;
         positions.resize( 2 );
-        positions[ 0 ] = X[ v2p[ 0 ] ];
-        positions[ 1 ] = X[ v2p[ 1 ] ];
-        aff_basis = AffineBasis<OutputPoint>( basis.origin(),
-                                              basis.basis(),
-                                              Basis::Type::SHORTEST_ECHELON_REDUCED,
-                                              true );
-        auto    dx  = Affine::transform( points[ v2p[ 1 ] ] - points[ v2p[ 0 ] ] );
-        auto    sdx = Affine::simplifiedVector( dx );
-        Integer n   = dx.normInfinity() / sdx.normInfinity();
-        nb_in_hull  = n+1;
+        positions[ 0 ] = points[ v2p[ 0 ] ];
+        positions[ 1 ] = points[ v2p[ 1 ] ];
+        const Integer lo = proj_points[left][0];
+        const Integer hi = proj_points[right][0];
+        if constexpr ( std::numeric_limits<Integer>::is_bounded )
+          if ( lo <= 0 && hi >= std::numeric_limits<Integer>::max() + lo )
+            throw std::overflow_error( "GenericLatticeConvexHull: lattice count out of range" );
+        nb_in_hull = hi - lo + 1;
+        aff_dim = dimension;
+        return true;
+      }
+
+      /// Appends the endpoint inequalities of a segment.
+      bool appendAmbientFacets( typename Computer::AmbientHalfSpaces& result )
+      {
+        if ( ptr_gen_qhull->affine_dimension == 0 ) return true;
+        if ( ptr_gen_qhull->affine_dimension != dimension ) return false;
+        using Normal = typename Kernel::InternalVector;
+        Normal normal = Normal::base( 0 );
+        const auto& endpoints = ptr_gen_qhull->vertex2point;
+        const typename Kernel::InternalScalar low = proj_points[endpoints[0]][0];
+        const typename Kernel::InternalScalar high = proj_points[endpoints[1]][0];
+        ptr_gen_qhull->appendLiftedFacet( result, normal, high );
+        normal[0] = -1;
+        ptr_gen_qhull->appendLiftedFacet( result, normal, -low );
         return true;
       }
 
@@ -527,6 +492,10 @@ namespace DGtal
     typedef typename Kernel::CoordinateScalar    Integer;
     typedef typename Kernel::InternalScalar      InternalInteger;
     typedef Point                                OutputPoint;
+    typedef PointVector<dim, InternalInteger>    InternalPoint;
+    typedef AffineLatticeBasis<InternalPoint>    LatticeBasis;
+    using AmbientPolytope = BoundedLatticePolytope<SpaceND<dim, Integer>>;
+    using AmbientHalfSpaces = std::vector<typename AmbientPolytope::HalfSpace>;
     typedef std::size_t                Index;
     typedef std::size_t                Size;
     typedef std::vector< Index >       IndexRange;
@@ -562,6 +531,7 @@ namespace DGtal
       vertex2point.clear();
       affine_basis       = AffineBasis< OutputPoint >();
       projected_dilation = 1;
+      affine_lattice_basis.reset();
       polytope_computed  = false;
     }
     /// @}
@@ -580,15 +550,20 @@ namespace DGtal
     ///
     /// @param[in] input_points the range of input points.
     ///
-    /// @return 'true' if the object is successfully initialized,
-    /// status must be Status::InputInitialized, 'false' otherwise.
+    /// @return true if the hull computation succeeds.
+    /// @throws std::overflow_error if a coordinate or a line count cannot
+    /// be represented in the output integer type.
     template < typename InputPoint >
     bool compute( const std::vector< InputPoint >& input_points )
     {
-      // Determine affine dimension of set of input points.
-      typedef AffineGeometry< InputPoint > Affine;
-      std::vector< Size > indices = Affine::affineSubset( input_points );
-      bool ok = generic_computers.compute( indices, input_points );
+      clear();
+      const auto indices = AffineGeometry<InternalPoint>::affineSubset( input_points );
+      points.resize( input_points.size() );
+      for ( Size i = 0; i < points.size(); ++i )
+        for ( Dimension j = 0; j < dimension; ++j )
+          points[i][j] = asCoordinate( InternalInteger( input_points[i][j] ) );
+      const bool ok = generic_computers.compute( indices );
+      if ( ! ok ) clear();
       if ( ( ! ok ) || ( debug_level >= 1 ) )
         {
           std::cout << "Generic Convex hull #V=" << positions.size()
@@ -607,16 +582,52 @@ namespace DGtal
       return ok;
     }
 
+    /// Exports closed half-spaces whose intersection is the hull in ambient coordinates.
+    /// Affine-hull equations are encoded by pairs of opposite inequalities.
+    /// @param[out] result the half-spaces, replaced on success and cleared on failure.
+    /// @return true for a successfully computed nonempty hull.
+    /// @throws std::overflow_error if a coefficient cannot be represented.
+    bool getAmbientHalfSpaces( AmbientHalfSpaces& result )
+    {
+      result.clear();
+      if ( ! isValid() ) return false;
+      AmbientHalfSpaces constraints;
+      if ( ! generic_computers.appendAmbientFacets( constraints ) ) return false;
+      if ( affine_lattice_basis )
+        appendAffineEquations( constraints );
+      result.swap( constraints );
+      return true;
+    }
+
+    /// Builds the ambient bounded lattice polytope from the hull.
+    /// @return the closed hull, or an empty polytope if the hull is empty or unavailable.
+    /// Only a singleton is marked Minkowski summable by this method.
+    AmbientPolytope makeAmbientPolytope()
+    {
+      AmbientHalfSpaces constraints;
+      if ( ! getAmbientHalfSpaces( constraints ) ) return AmbientPolytope();
+      Point lower = positions.front();
+      Point upper = lower;
+      for ( const auto& vertex : positions )
+        {
+          lower = lower.inf( vertex );
+          upper = upper.sup( vertex );
+        }
+      using Domain = typename AmbientPolytope::Domain;
+      return AmbientPolytope( Domain( lower, upper ), constraints.cbegin(),
+                              constraints.cend(), affine_dimension == 0, true );
+    }
+
     /// Computes the number of integer points lying within the polytope.
     ///
     /// @return the number of integer points lying within the polytope,
     /// or -1 if their was a problem when computing the polytope.
     ///
-    /// @warning The result is valid only if
-    /// GenericLatticeConvexHull::projected_dilation is equal to 1
-    /// (i.e. the affine basis for the projection was obtained through
-    /// an unimodular transformation). Otherwise the result is greater
-    /// or equal to the expected number.
+    /// @note Since 2.3, uses saturated lattice coordinates when the affine
+    /// dimension is reduced, so counting is exact within the supported
+    /// integer range. Full-dimensional hulls use the ambient lattice directly.
+    /// Before 2.3, a reduced projection could change the lattice being counted.
+    /// A projected dilation of 1 alone did not guarantee an exact count.
     ///
     /// @note Quite fast: obtained by line intersection, see
     /// BoundedLatticePolytopeCounter
@@ -628,15 +639,16 @@ namespace DGtal
       return generic_computers.count();
     }
 
-    /// Computes the number of integer points lying within the interior of the polytope.
+    /// Counts integer points in the relative interior for positive affine dimension.
+    /// A singleton contributes no interior points.
     ///
     /// @return the number of integer points lying within the interior of the polytope.
     ///
-    /// @warning The result is valid only if
-    /// GenericLatticeConvexHull::projected_dilation is equal to 1
-    /// (i.e. the affine basis for the projection was obtained through
-    /// an unimodular transformation). Otherwise the result is greater
-    /// or equal to the expected number.
+    /// @note Since 2.3, uses saturated lattice coordinates when the affine
+    /// dimension is reduced, so counting is exact within the supported
+    /// integer range. Full-dimensional hulls use the ambient lattice directly.
+    /// Before 2.3, a reduced projection could change the lattice being counted.
+    /// A projected dilation of 1 alone did not guarantee an exact count.
     ///
     /// @note Quite fast: obtained by line intersection, see
     /// BoundedLatticePolytopeCounter
@@ -651,15 +663,16 @@ namespace DGtal
       return generic_computers.countInterior();
       }
 
-    /// Computes the number of integer points lying on the boundary of the polytope.
+    /// Counts integer points on the relative boundary for positive affine dimension.
+    /// A singleton contributes one boundary point.
     ///
     /// @return the number of integer points lying on the boundary of the polytope.
     ///
-    /// @warning The result is valid only if
-    /// GenericLatticeConvexHull::projected_dilation is equal to 1
-    /// (i.e. the affine basis for the projection was obtained through
-    /// an unimodular transformation). Otherwise the result is greater
-    /// or equal to the expected number.
+    /// @note Since 2.3, uses saturated lattice coordinates when the affine
+    /// dimension is reduced, so counting is exact within the supported
+    /// integer range. Full-dimensional hulls use the ambient lattice directly.
+    /// Before 2.3, a reduced projection could change the lattice being counted.
+    /// A projected dilation of 1 alone did not guarantee an exact count.
     ///
     /// @note Quite fast: obtained by line intersection, see
     /// BoundedLatticePolytopeCounter
@@ -687,16 +700,17 @@ namespace DGtal
     ///
     /// @return the number of integer points within the polytope up to .
     ///
-    /// @warning The result is valid only if
-    /// GenericLatticeConvexHull::projected_dilation is equal to 1
-    /// (i.e. the affine basis for the projection was obtained through
-    /// an unimodular transformation). Otherwise the result is greater
-    /// or equal to the expected number.
+    /// @note Since 2.3, uses saturated lattice coordinates when the affine
+    /// dimension is reduced, so counting is exact within the supported
+    /// integer range. Full-dimensional hulls use the ambient lattice directly.
+    /// Before 2.3, a reduced projection could change the lattice being counted.
+    /// A projected dilation of 1 alone did not guarantee an exact count.
     ///
     /// @note Quite fast: obtained by line intersection, see
     /// BoundedLatticePolytopeCounter
     Integer countUpTo( Integer max )
     {
+      if ( max <= 0 ) return 0;
       if ( ! polytope_computed )
         polytope_computed = generic_computers.makePolytope();
       if ( ! polytope_computed ) return -1;
@@ -748,7 +762,8 @@ namespace DGtal
 
     /// the set of input points, indexed as in the input
     std::vector< OutputPoint > points;
-    /// the set of projected input points, indexed as in the input
+    /// The projected input points, in input order. For reduced hulls,
+    /// coordinates after the affine rank are zero.
     std::vector< OutputPoint > projected_points;
     /// The affine dimension of the input set.
     int64_t                    affine_dimension;
@@ -758,15 +773,149 @@ namespace DGtal
     std::vector< IndexRange >  facets;
     /// The indices of the vertices of the convex hull in the original set.
     IndexRange                 vertex2point;
-    /// The factor of dilation d applied on every projected point coordinates
+    /// Compatibility field. Saturated projection has dilation 1.
     Integer                    projected_dilation;
-    /// The affine basis used for projection (identity if the convex
-    /// hull is full dimensional, otherwise a basis in reduced echelon
-    /// form).
+    /// An echelon basis of the affine span. Use affine_lattice_basis
+    /// to recompose reduced projected coordinates.
     AffineBasis< OutputPoint > affine_basis;
+    /// The saturated coordinate map for a nonempty hull of reduced dimension.
+    /// Full-dimensional hulls use the original coordinates.
+    std::optional<LatticeBasis> affine_lattice_basis;
     /// When 'true', the polytope has been computed.
     bool                       polytope_computed { false };
     /// @}
+
+  private:
+    template <Dimension, typename, typename, Dimension>
+    friend struct detail::GenericLatticeConvexHullComputers;
+
+    /// Converts an internal coordinate while checking for narrowing.
+    static Integer asCoordinate( const InternalInteger& value )
+    {
+      if constexpr ( std::numeric_limits<Integer>::is_bounded )
+        if ( value < InternalInteger( std::numeric_limits<Integer>::lowest() )
+             || value > InternalInteger( std::numeric_limits<Integer>::max() ) )
+          throw std::overflow_error( "GenericLatticeConvexHull: coordinate out of range" );
+      return Integer( value );
+    }
+
+    /// Inserts an inequality after removing the common factor of its normal.
+    /// Each intercept is attained by an ambient lattice point of the hull.
+    static void appendPrimitiveHalfSpace( AmbientHalfSpaces& result,
+                                          const InternalPoint& normal,
+                                          const InternalInteger& intercept )
+    {
+      const auto primitive = AffineGeometry<InternalPoint>::simplifiedVector( normal );
+      Dimension k = 0;
+      while ( k < dimension && primitive[k] == 0 ) ++k;
+      if ( k == dimension )
+        throw std::logic_error( "GenericLatticeConvexHull: zero half-space normal" );
+      const InternalInteger divisor = normal[k] / primitive[k];
+      Point coefficients;
+      for ( Dimension j = 0; j < dimension; ++j )
+        coefficients[j] = asCoordinate( primitive[j] );
+      result.emplace_back( coefficients, asCoordinate( intercept / divisor ) );
+    }
+
+    /// Lifts a reduced inequality a*y <= b using y = C*(x-o).
+    template <typename ReducedNormal>
+    void appendLiftedFacet( AmbientHalfSpaces& result, const ReducedNormal& a,
+                            InternalInteger intercept ) const
+    {
+      InternalPoint normal = InternalPoint::zero;
+      if ( affine_lattice_basis )
+        {
+          const auto& lattice = *affine_lattice_basis;
+          for ( Dimension i = 0; i < ReducedNormal::dimension; ++i )
+            normal += a[i] * lattice.coordinateRows()[i];
+          intercept += normal.dot( lattice.origin() );
+        }
+      else
+        for ( Dimension i = 0; i < ReducedNormal::dimension; ++i )
+          normal[i] = a[i];
+      appendPrimitiveHalfSpace( result, normal, intercept );
+    }
+
+    /// Adds independent rows of I - B*C as equalities through the origin.
+    void appendAffineEquations( AmbientHalfSpaces& result ) const
+    {
+      using Affine = AffineGeometry<InternalPoint>;
+      const auto& lattice = *affine_lattice_basis;
+      const auto rank = lattice.dimension();
+      std::vector<InternalPoint> independent;
+      for ( Dimension j = 0; j < dimension && independent.size() < dimension - rank; ++j )
+        {
+          auto normal = InternalPoint::base( j );
+          for ( std::size_t i = 0; i < rank; ++i )
+            normal -= lattice.basis()[i][j] * lattice.coordinateRows()[i];
+          if ( ! Affine::addIfIndependent( independent, normal, 0.0 ) ) continue;
+          const InternalInteger intercept = normal.dot( lattice.origin() );
+          appendPrimitiveHalfSpace( result, normal, intercept );
+          appendPrimitiveHalfSpace( result, -normal, -intercept );
+        }
+    }
+
+    /// Converts the polytope count to the public integer return type.
+    static Integer asCount( std::size_t value )
+    {
+      if constexpr ( std::numeric_limits<Integer>::is_bounded
+                     && std::numeric_limits<Integer>::digits
+                        < std::numeric_limits<std::size_t>::digits )
+        if ( value > static_cast<std::size_t>( std::numeric_limits<Integer>::max() ) )
+          throw std::overflow_error( "GenericLatticeConvexHull: lattice count out of range" );
+      return Integer( value );
+    }
+
+    /// Checks that the requested limit fits the polytope counter.
+    static std::size_t countLimit( const Integer& max )
+    {
+      if constexpr ( ! std::numeric_limits<Integer>::is_bounded
+                     || std::numeric_limits<Integer>::digits
+                        > std::numeric_limits<std::size_t>::digits )
+        if ( max > Integer( std::numeric_limits<std::size_t>::max() ) )
+          throw std::overflow_error( "GenericLatticeConvexHull: count limit out of range" );
+      return static_cast<std::size_t>( max );
+    }
+
+    /// Builds both affine bases from the already selected simplex.
+    void initializeLatticeBasis( const IndexRange& simplex )
+    {
+      std::vector<OutputPoint> vertices;
+      vertices.reserve( simplex.size() );
+      for ( const auto i : simplex ) vertices.push_back( points[i] );
+      using InternalBasis = AffineBasis<InternalPoint>;
+      const InternalBasis basis( vertices, InternalBasis::Type::ECHELON_REDUCED );
+      affine_lattice_basis.emplace( basis );
+      std::vector<OutputPoint> directions( basis.basis().size() );
+      for ( Size i = 0; i < directions.size(); ++i )
+        for ( Dimension j = 0; j < dimension; ++j )
+          directions[i][j] = asCoordinate( basis.basis()[i][j] );
+      affine_basis = AffineBasis<OutputPoint>( vertices.front(), directions,
+                                               AffineBasis<OutputPoint>::Type::ECHELON_REDUCED,
+                                               true );
+    }
+
+    /// Projects into Z^r for reduced hulls and uses the identity in full rank.
+    template <typename ProjectedPoint>
+    void projectForHull( std::vector<ProjectedPoint>& projected, const IndexRange& simplex )
+    {
+      projected.resize( points.size() );
+      if constexpr ( ProjectedPoint::dimension == dimension )
+        {
+          for ( Size i = 0; i < points.size(); ++i ) projected[i] = points[i];
+        }
+      else
+        {
+          initializeLatticeBasis( simplex );
+          for ( Size i = 0; i < points.size(); ++i )
+            {
+              const auto y = affine_lattice_basis->coordinates(
+                AffineGeometry<InternalPoint>::transform( points[i] ) );
+              for ( Dimension j = 0; j < ProjectedPoint::dimension; ++j )
+                projected[i][j] = asCoordinate( y[j] );
+            }
+        }
+    }
 
   };
 
