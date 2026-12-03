@@ -29,6 +29,7 @@
 
 //////////////////////////////////////////////////////////////////////////////
 #include <cstdlib>
+#include "DGtal/geometry/volumes/BoundedLatticePolytopeCounter.h"
 #include "DGtal/math/linalg/SimpleMatrix.h"
 //////////////////////////////////////////////////////////////////////////////
 
@@ -115,6 +116,7 @@ init( Integer denom,
       bool check_duplicate_constraints )
 {
   clear();
+  if ( denom <= 0 ) return;
   q = denom;
   myValidEdgeConstraints = valid_edge_constraints;
   const Dimension d = dimension;
@@ -133,40 +135,36 @@ init( Integer denom,
       A.push_back( z );
       B.push_back( -lo[ s ] );
     }
-  // Add other halfplanes
-  Integer nb_hp = 2*d;
+  // Compare normals in the stored scale, including the axial constraints.
+  for ( auto it = itB; it != itE; ++it )
+    {
+      const Vector normal = q * it->N;
+      const auto found = check_duplicate_constraints
+        ? std::find( A.begin(), A.end(), normal ) : A.end();
+      if ( found == A.end() )
+        {
+          A.push_back( normal );
+          B.push_back( it->c );
+        }
+      else
+        {
+          const auto k = found - A.begin();
+          B[k] = std::min( B[k], it->c );
+        }
+    }
+  I.assign( A.size(), true );
+  // Merging an axial constraint may tighten the rational box.
   if ( check_duplicate_constraints )
     {
-      // Add other halfplanes
-      for ( auto it = itB; it != itE; ++it )
+      Point lower, upper;
+      for ( Dimension k = 0; k < d; ++k )
         {
-          // Checks that is not inside.
-          const auto a = it->N;
-          const auto b = it->c;
-          const auto itAE = A.begin()+2*d;
-          const auto itF  = std::find( A.begin(), itAE, a );
-          if ( itF == itAE )
-            {
-              A.push_back( q * a );
-              B.push_back( b );
-            }
-          else
-            {
-              const auto k = itF - A.begin();
-              B[ k ] = std::min( B[ k ], b );
-            }
+          lower[k] = -B[2*k + 1];
+          upper[k] = B[2*k];
         }
+      rationalD = lower.isLower( upper ) ? Domain( lower, upper ) : Domain();
+      latticeD = computeLatticeDomain( rationalD );
     }
-  else
-    { // Add other halfplanes
-      for ( auto it = itB; it != itE; ++it )
-        {
-          A.push_back( q * it->N );
-          B.push_back( it->c );
-          ++nb_hp;
-        }
-    }
-  I = std::vector<bool>( nb_hp, true ); // inequalities are large
 }
 
 //-----------------------------------------------------------------------------
@@ -255,13 +253,14 @@ typename DGtal::BoundedRationalPolytope<TSpace>::Domain
 DGtal::BoundedRationalPolytope<TSpace>::
 computeLatticeDomain( const Domain& d )
 {
+  if ( d.isEmpty() ) return Domain();
   Point lo, hi;
   for ( Dimension i = 0; i < Space::dimension; i++ )
     {
-      lo[ i ] = d.lowerBound()[ i ] / q;
-      hi[ i ] = d.upperBound()[ i ] / q;
+      lo[i] = detail::polytopeCeil( d.lowerBound()[i], q );
+      hi[i] = detail::polytopeFloor( d.upperBound()[i], q );
     }
-  return Domain( lo, hi );
+  return lo.isLower( hi ) ? Domain( lo, hi ) : Domain();
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
@@ -287,10 +286,12 @@ init( Integer denom, PointIterator itB, PointIterator itE )
 {
   typedef SimpleMatrix<Integer,dimension,dimension> Matrix;
   clear();
+  if ( denom <= 0 ) return false;
   q = denom;
   const Dimension d = dimension;
   std::vector<Point> pts;
   for ( ; itB != itE; ++itB ) pts.push_back( *itB );
+  if ( pts.empty() ) { clear(); return false; }
   Point lo = pts[ 0 ];
   Point hi = pts[ 0 ];
   for ( Dimension s = 1; s < pts.size(); ++s )
@@ -313,6 +314,7 @@ init( Integer denom, PointIterator itB, PointIterator itE )
   latticeD  = computeLatticeDomain( rationalD );
   if ( pts.size() != d+1 )
     { // Some degenerated cases are taken into account.
+      I.assign( A.size(), true );
       myValidEdgeConstraints = true;
       if ( d == 3 ) {
 	if ( pts.size() == 3 )
@@ -323,7 +325,6 @@ init( Integer denom, PointIterator itB, PointIterator itE )
 	if ( pts.size() == 2 )
 	  return internalInitFromSegment2D( pts[ 0 ], pts[ 1 ] );
       }
-      I = std::vector<bool>( 2*2, true ); // inequalities are large
       if ( pts.size() == 1 ) return true;
       clear();
       return false;
@@ -399,15 +400,24 @@ cut( Dimension k, bool pos, Integer b, bool large )
 {
   ASSERT( k < dimension );
   auto i = 2*k + (pos ? 0 : 1);
-  B[ i ] = std::min( B[ i ], b );
-  I[ i ] = large;
-  Point L = rationalD.lowerBound();
-  Point U = rationalD.upperBound();
-  if ( pos ) U[ k ] =  B[ i ];
-  else       L[ k ] = -B[ i ];
-  rationalD = Domain( L, U );
-  latticeD  = computeLatticeDomain( rationalD );
-  return k;
+  if ( b > B[i] ) return i;
+  if ( b == B[i] )
+    {
+      I[i] = I[i] && large;
+      return i;
+    }
+  B[i] = b;
+  I[i] = large;
+  if ( !rationalD.isEmpty() )
+    {
+      Point lower = rationalD.lowerBound();
+      Point upper = rationalD.upperBound();
+      if ( pos ) upper[k] = b;
+      else       lower[k] = -b;
+      rationalD = lower.isLower( upper ) ? Domain( lower, upper ) : Domain();
+      latticeD = computeLatticeDomain( rationalD );
+    }
+  return i;
 }
 
 //-----------------------------------------------------------------------------
@@ -416,24 +426,24 @@ unsigned int
 DGtal::BoundedRationalPolytope<TSpace>::
 cut( const Vector& a, Integer b, bool large, bool valid_edge_constraint )
 {
-  // Checks that is not inside.
-  auto it = std::find( A.begin(), A.end(), a );
+  const Vector normal = q * a;
+  const auto it = std::find( A.begin(), A.end(), normal );
+  const auto k = static_cast<unsigned int>( it - A.begin() );
+  myValidEdgeConstraints = myValidEdgeConstraints && valid_edge_constraint;
+  if ( k < 2 * dimension ) return cut( k / 2, k % 2 == 0, b, large );
   if ( it == A.end() )
     {
-      A.push_back( q * a );
+      A.push_back( normal );
       B.push_back( b );
       I.push_back( large );
-      myValidEdgeConstraints = myValidEdgeConstraints && valid_edge_constraint; // a cut might invalidate an edge constraint
-      return static_cast<unsigned int>(A.size() - 1);
     }
-  else
+  else if ( b < B[k] )
     {
-      auto k = it - A.begin();
-      B[ k ] = std::min( B[ k ], b );
-      I[ k ] = large;
-      myValidEdgeConstraints = myValidEdgeConstraints && valid_edge_constraint; // a cut might invalidate an edge constraint
-      return static_cast<unsigned int>(k);
+      B[k] = b;
+      I[k] = large;
     }
+  else if ( b == B[k] ) I[k] = I[k] && large;
+  return k;
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
@@ -485,16 +495,7 @@ bool
 DGtal::BoundedRationalPolytope<TSpace>::
 isDomainPointInside( const Point& p ) const
 {
-  ASSERT( isValid() );
-  for ( Dimension i = 2*dimension; i < A.size(); ++i )
-    {
-      bool in_half_space =
-	I[ i ]
-	? A[ i ].dot( p ) <= B[ i ]
-	: A[ i ].dot( p ) <  B[ i ];
-      if ( ! in_half_space ) return false;
-    }
-  return true;
+  return isInside( p );
 }
 
 //-----------------------------------------------------------------------------
@@ -576,7 +577,7 @@ operator+=( UnitSegment s )
   Vector z = Vector::zero;
   z[ s.k ] = NumberTraits<Integer>::ONE;
   rationalD = Domain( rationalD.lowerBound(), rationalD.upperBound() + q * z );
-  latticeD  = Domain( latticeD.lowerBound(),  latticeD.upperBound()  + z );
+  latticeD = computeLatticeDomain( rationalD );
   return *this;
 }
 
@@ -595,62 +596,49 @@ operator+=( UnitCell c )
 
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedRationalPolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedRationalPolytope<TSpace>::
 count() const
 {
-  Integer nb = 0;
-  for ( const Point & p : latticeD )
-    nb += isDomainPointInside( p ) ? NumberTraits<Integer>::ONE : NumberTraits<Integer>::ZERO;
-  return nb;
+  const BoundedLatticePolytopeCounter<Space, Self> counter( *this );
+  return counter.countAlongAxis( counter.longestAxis() );
 }
 
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedRationalPolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedRationalPolytope<TSpace>::
 countInterior() const
 {
-  Integer nb = 0;
-  for ( const Point & p : latticeD )
-    nb += isInterior( p ) ? NumberTraits<Integer>::ONE : NumberTraits<Integer>::ZERO;
-  return nb;
+  const BoundedLatticePolytopeCounter<Space, Self> counter( *this );
+  return counter.countInteriorAlongAxis( counter.longestAxis() );
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedRationalPolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedRationalPolytope<TSpace>::
 countBoundary() const
 {
-  Integer nb = 0;
-  for ( const Point & p : latticeD )
-    nb += isBoundary( p ) ? NumberTraits<Integer>::ONE : NumberTraits<Integer>::ZERO;
-  return nb;
+  const BoundedLatticePolytopeCounter<Space, Self> counter( *this );
+  return counter.countBoundaryAlongAxis( counter.longestAxis() );
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedRationalPolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedRationalPolytope<TSpace>::
 countWithin( Point lo, Point hi ) const
 {
-  Integer nb = 0;
-  Domain D1( lo.sup( latticeD.lowerBound() ), hi.inf( latticeD.upperBound() ) );
-  for ( const Point & p : D1 )
-    nb += isDomainPointInside( p ) ? NumberTraits<Integer>::ONE : NumberTraits<Integer>::ZERO;
-  return nb;
+  const BoundedLatticePolytopeCounter<Space, Self> counter( *this );
+  return counter.countWithin( lo, hi );
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedRationalPolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedRationalPolytope<TSpace>::
-countUpTo( Integer max) const
+countUpTo( std::size_t max ) const
 {
-  Integer nb = 0;
-  for ( const Point & p : latticeD ) {
-    nb += isDomainPointInside( p ) ? NumberTraits<Integer>::ONE : NumberTraits<Integer>::ZERO;
-    if ( nb >= max ) return max;
-  }
-  return nb;
+  const BoundedLatticePolytopeCounter<Space, Self> counter( *this );
+  return counter.countUpToAlongAxis( counter.longestAxis(), max );
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
@@ -659,8 +647,8 @@ DGtal::BoundedRationalPolytope<TSpace>::
 getPoints( std::vector<Point>& pts ) const
 {
   pts.clear();
-  for ( const Point & p : latticeD )
-    if ( isDomainPointInside( p ) ) pts.push_back( p );
+  const BoundedLatticePolytopeCounter<Space, Self> counter( *this );
+  counter.getPointsAlongAxis( pts, 0 );
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
@@ -679,8 +667,8 @@ DGtal::BoundedRationalPolytope<TSpace>::
 getInteriorPoints( std::vector<Point>& pts ) const
 {
   pts.clear();
-  for ( const Point & p : latticeD )
-    if ( isInterior( p ) ) pts.push_back( p );
+  const BoundedLatticePolytopeCounter<Space, Self> counter( *this );
+  counter.getInteriorPointsAlongAxis( pts, 0 );
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
@@ -689,8 +677,8 @@ DGtal::BoundedRationalPolytope<TSpace>::
 getBoundaryPoints( std::vector<Point>& pts ) const
 {
   pts.clear();
-  for ( const Point & p : latticeD )
-    if ( isBoundary( p ) ) pts.push_back( p );
+  const BoundedLatticePolytopeCounter<Space, Self> counter( *this );
+  counter.getBoundaryPointsAlongAxis( pts, 0 );
 }
 
 //-----------------------------------------------------------------------------

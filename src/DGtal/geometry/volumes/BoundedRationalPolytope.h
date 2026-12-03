@@ -40,6 +40,7 @@
 
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
+#include <cstddef>
 #include <iostream>
 #include <list>
 #include <vector>
@@ -292,6 +293,8 @@ namespace DGtal
 
     /// @return the lattice domain of the current polytope.
     /// @note same as getDomain
+    /// The inclusive bounds round inward to lattice coordinates. The domain
+    /// is empty if the rational box contains no lattice point.
     const Domain& getLatticeDomain() const;
 
     /// @return the rational domain of the current polytope.
@@ -368,7 +371,7 @@ namespace DGtal
      * @param p any point inside the domain of this polytope.
      * @return 'true' if and only if \a p is inside this polytope.
      *
-     * @note Slightly faster than isInside.
+     * @see isInside
      */
     bool isDomainPointInside( const Point& p ) const;
 
@@ -398,7 +401,7 @@ namespace DGtal
 
     /**
        Cut the polytope by the given half space `a.x <= b` or `a.x <
-       b` where `a` is some axis vector.
+       b` where `a = +/- q e_k` and `q` is the polytope denominator.
 
        @param k the dimension of the axis vector \f$ +/- e_k \f$
        @param pos 'true' is positive, 'false' is negative for the axis vector \f$ +/- e_k \f$
@@ -411,7 +414,8 @@ namespace DGtal
     unsigned int cut( Dimension k, bool pos, Integer b, bool large = true );
 
     /**
-       Cut the polytope by the given half space `a.x <= b` or `a.x < b`.
+       Cuts the polytope by `q a.x <= b` or `q a.x < b`, where `q` is
+       the polytope denominator.
 
        @param a any integer vector
        @param b any integer number
@@ -499,33 +503,38 @@ namespace DGtal
      *
      * @return the number of integer points lying within the polytope.
      *
-     * @note Quite slow: obtained by checking every point of the polytope domain.
+     * @note Counts integer intervals on lines parallel to a coordinate axis.
+     * @throws std::overflow_error if the count does not fit in std::size_t.
      */
-    Integer count() const;
+    std::size_t count() const;
 
     /**
      * Computes the number of integer points lying within the interior of the polytope.
      *
      * @return the number of integer points lying within the interior of the polytope.
      *
-     * @note Quite slow: obtained by checking every point of the polytope domain.
+     * @note Counts integer intervals on lines parallel to a coordinate axis.
      *
      * @note `count() <= countInterior() + countBoundary()` with
      * equality when the polytope is closed.
+     * @throws std::overflow_error if the count does not fit in std::size_t.
      */
-    Integer countInterior() const;
+    std::size_t countInterior() const;
 
     /**
      * Computes the number of integer points lying on the boundary of the polytope.
      *
-     * @return the number of integer points lying on the boundary of the polytope.
+     * @return the number of integer points satisfying all weak inequalities
+     * and at least one equality, even if a strict cut excludes them from
+     * the polytope.
      *
-     * @note Quite slow: obtained by checking every point of the polytope domain.
+     * @note Counts integer intervals on lines parallel to a coordinate axis.
      *
      * @note `count() <= countInterior() + countBoundary()` with
      * equality when the polytope is closed.
+     * @throws std::overflow_error if the count does not fit in std::size_t.
      */
-    Integer countBoundary() const;
+    std::size_t countBoundary() const;
 
     /**
      * Computes the number of integer points within the polytope and
@@ -535,9 +544,10 @@ namespace DGtal
      * @param[in] hi the highest lattice point of the domain.
      * @return the number of integer points within the polytope.
      *
-     * @note Quite slow: obtained by checking every point of the polytope domain.
+     * @note Counts integer intervals on lines parallel to a coordinate axis.
+     * @throws std::overflow_error if the count does not fit in std::size_t.
      */
-    Integer countWithin( Point low, Point hi ) const;
+    std::size_t countWithin( Point low, Point hi ) const;
 
     /**
      * Computes the number of integer points within the polytope up to
@@ -549,20 +559,20 @@ namespace DGtal
      * interior.
      *
      * @param[in] max the maximum number of points that are counted,
-     * the method exists when this number of reached.
+     * the traversal stops as soon as this number is reached.
      *
-     * @return the number of integer points within the polytope up to .
+     * @return the smaller of the exact count and @a max.
      *
-     * @note Quite slow: obtained by checking every point of the polytope domain.
+     * @note Counts integer intervals on lines parallel to a coordinate axis.
      */
-    Integer countUpTo( Integer max ) const;
+    std::size_t countUpTo( std::size_t max ) const;
 
     /**
      * Computes the integer points within the polytope.
      *
      * @param[out] pts the integer points within the polytope.
      *
-     * @note Quite slow: obtained by checking every point of the polytope domain.
+     * @note Counts integer intervals on lines parallel to a coordinate axis.
      * @note At output, pts.size() == this->count()
      */
     void getPoints( std::vector<Point>& pts ) const;
@@ -572,7 +582,7 @@ namespace DGtal
      *
      * @param[out] pts the integer points interior to the polytope.
      *
-     * @note Quite slow: obtained by checking every point of the polytope domain.
+     * @note Counts integer intervals on lines parallel to a coordinate axis.
      * @note At output, pts.size() == this->countInterior()
      */
     void getInteriorPoints( std::vector<Point>& pts ) const;
@@ -582,7 +592,7 @@ namespace DGtal
      *
      * @param[out] pts the integer points boundary to the polytope.
      *
-     * @note Quite slow: obtained by checking every point of the polytope domain.
+     * @note Counts integer intervals on lines parallel to a coordinate axis.
      * @note At output, pts.size() == this->countBoundary()
      */
     void getBoundaryPoints( std::vector<Point>& pts ) const;
@@ -595,7 +605,7 @@ namespace DGtal
      * @param[in,out] pts_set the set of points where points within
      * this polytope are inserted.
      *
-     * @note Quite slow: obtained by checking every point of the polytope domain.
+     * @note Counts integer intervals on lines parallel to a coordinate axis.
      */
     template <typename PointSet>
     void insertPoints( PointSet& pts_set ) const;
