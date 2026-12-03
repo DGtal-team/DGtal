@@ -55,6 +55,9 @@
 namespace DGtal
 {
 
+  template <typename TSpace> class LatticeSetByIntervals;
+
+
     namespace detail {
 
     /// Indicates which integer type should be used by ConvexityHelper,
@@ -208,6 +211,20 @@ namespace DGtal
                             bool remove_duplicates = true,
                             bool make_minkowski_summable = false );
 
+    /// Computes the ambient lattice polytope from the two global extrema
+    /// of each nonempty line of an interval set. The extrema are distinct
+    /// and generate the same convex hull as the complete input.
+    /// @tparam TSpace the space of the interval set, with the helper's point type.
+    /// @param[in] input_points the interval set.
+    /// @param[in] make_minkowski_summable requests additional constraints
+    /// for axis-aligned Minkowski sums where supported.
+    /// @return the ambient H-representation, or an empty polytope on
+    /// empty input or hull computation failure.
+    template <typename TSpace>
+    static LatticePolytope
+    computeLatticePolytope( const LatticeSetByIntervals<TSpace>& input_points,
+                            bool make_minkowski_summable = false );
+
     /// Computes and returns the vertices of the tightiest lattice
     /// polytope enclosing all the given input lattice points.
     ///
@@ -217,14 +234,22 @@ namespace DGtal
     /// input data has duplicates.
     ///
     /// @return the vertices of the tightiest bounded lattice polytope
-    /// including the given range of points, or an empty range if the
-    /// dimension is greater than 3 and the given range of points is
-    /// not full dimensional.
+    /// including the given range of points, including hulls of reduced
+    /// affine dimension. Returns an empty range on empty input or failure.
     static
     PointRange
     computeConvexHullVertices( const PointRange& input_points,
                                bool remove_duplicates = true );
 
+
+    /// Computes the ambient hull vertices using only the two global extrema
+    /// of each nonempty line of an interval set.
+    /// @tparam TSpace the space of the interval set, with the helper's point type.
+    /// @param[in] input_points the interval set.
+    /// @return the hull vertices, or an empty range on empty input or failure.
+    template <typename TSpace>
+    static PointRange
+    computeConvexHullVertices( const LatticeSetByIntervals<TSpace>& input_points );
 
     /// Computes a surface mesh representation of the boundary of the
     /// convex hull of the given lattice points.
@@ -656,7 +681,9 @@ namespace DGtal
     /// preserving the specialized summable segment representations.
     /// @param[in] input_points the input lattice points.
     /// @return the closed hull, or an empty polytope on empty input or failure.
-    static LatticePolytope computeReducedLatticePolytope( const PointRange& input_points );
+    /// @param[in] simplex a known maximal simplex in input indices, or null.
+    static LatticePolytope computeReducedLatticePolytope(
+      const PointRange& input_points, const IndexRange* simplex = nullptr );
 
   }; // class ConvexityHelper
 

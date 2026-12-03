@@ -80,10 +80,11 @@ template < int dim, typename TInteger, typename TInternalInteger >
 typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::LatticePolytope
 DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::
 computeReducedLatticePolytope
-( const PointRange& input_points )
+( const PointRange& input_points, const IndexRange* simplex )
 {
   GenericLatticeConvexHull<dim, Integer, InternalInteger> hull;
-  if ( ! hull.compute( input_points ) ) return LatticePolytope();
+  const bool ok = simplex ? hull.compute( input_points, *simplex ) : hull.compute( input_points );
+  if ( ! ok ) return LatticePolytope();
   // Preserve the established summable segment representations in 2D and 3D.
   if constexpr ( dim == 2 || dim == 3 )
     if ( hull.affine_dimension == 1 )
@@ -349,7 +350,8 @@ computeLatticePolytope
       // Only a rank failure warrants retrying the hull in its affine span.
       if ( hull.status() != ConvexHull::Status::NotFullDimensional )
         return LatticePolytope();
-      auto polytope = computeReducedLatticePolytope( hull.points );
+      const auto& simplex = hull.affineSimplex();
+      auto polytope = computeReducedLatticePolytope( hull.points, simplex ? &*simplex : nullptr );
       warnIfNotSummable( polytope );
       return polytope;
     }
@@ -444,12 +446,47 @@ computeConvexHullVertices
       if ( hull.status() != ConvexHull::Status::NotFullDimensional )
         return positions;
       GenericLatticeConvexHull<dim, Integer, InternalInteger> reducedHull;
-      if ( reducedHull.compute( input_points ) )
-        positions.swap( reducedHull.positions );
+      bool ok;
+      if ( const auto& simplex = hull.affineSimplex(); simplex )
+        {
+          // The cached indices refer to the processed input. Preserve the
+          // original input order in the fallback by translating them back.
+          IndexRange originalSimplex;
+          originalSimplex.reserve( simplex->size() );
+          for ( const auto i : *simplex ) originalSimplex.push_back( hull.comp2input[i] );
+          ok = reducedHull.compute( input_points, originalSimplex );
+        }
+      else
+        ok = reducedHull.compute( input_points );
+      if ( ok ) positions.swap( reducedHull.positions );
       return positions;
     }
   hull.getVertexPositions( positions );
   return positions;
+}
+
+//-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+template < typename TSpace >
+typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::LatticePolytope
+DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::
+computeLatticePolytope( const LatticeSetByIntervals<TSpace>& input_points,
+                        bool make_minkowski_summable )
+{
+  // Every point on a line is between its extrema, even across gaps.
+  // Distinct lines have distinct extrema, so no deduplication is needed.
+  return computeLatticePolytope( input_points.extremaAlongAxis(), false,
+                                 make_minkowski_summable );
+}
+
+//-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+template < typename TSpace >
+typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::PointRange
+DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::
+computeConvexHullVertices( const LatticeSetByIntervals<TSpace>& input_points )
+{
+  return computeConvexHullVertices( input_points.extremaAlongAxis(), false );
 }
 
 //-----------------------------------------------------------------------------

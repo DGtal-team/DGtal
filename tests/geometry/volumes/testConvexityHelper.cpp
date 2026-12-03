@@ -35,6 +35,7 @@
 #include "DGtal/kernel/SpaceND.h"
 #include "DGtal/geometry/tools/AffineGeometry.h"
 #include "DGtal/geometry/volumes/ConvexityHelper.h"
+#include "DGtal/kernel/LatticeSetByIntervals.h"
 #include "DGtal/shapes/SurfaceMesh.h"
 #include "DGtalCatch.h"
 ///////////////////////////////////////////////////////////////////////////////
@@ -815,4 +816,39 @@ TEST_CASE( "ConvexityHelper extracts planar hull vertices in dimension four",
   CHECK( input == original );
   std::vector<Point> empty;
   CHECK( Helper::computeConvexHullVertices( empty ).empty() );
+}
+
+TEST_CASE( "ConvexityHelper extracts a hull from interval sets with gaps",
+           "[convexity_helper][lattice_set]" )
+{
+  using Helper = DGtal::ConvexityHelper<2>;
+  using Point = Helper::Point;
+  using LatticeSet = DGtal::LatticeSetByIntervals<Helper::Space>;
+  const std::vector<Point> samples{
+    Point( 0, 0 ), Point( 1, 0 ), Point( 4, 0 ),
+    Point( 0, 2 ), Point( 4, 2 ), Point( 4, 2 ) };
+  const LatticeSet packed( samples.begin(), samples.end(), 0 );
+  REQUIRE( packed.size() == 5 );
+  REQUIRE( packed.extremaAlongAxis().size() == 4 );
+  auto vertices = Helper::computeConvexHullVertices( packed );
+  auto reference = Helper::computeConvexHullVertices( samples );
+  std::sort( vertices.begin(), vertices.end() );
+  std::sort( reference.begin(), reference.end() );
+  REQUIRE( vertices.size() == 4 );
+  CHECK( vertices == reference );
+
+  const auto polytope = Helper::computeLatticePolytope( packed, true );
+  REQUIRE( polytope.isValid() );
+  CHECK( polytope.canBeSummed() );
+  CHECK( polytope.count() == 15 );
+  CHECK( polytope.isInside( Point( 2, 0 ) ) );
+  CHECK_FALSE( packed.count( Point( 2, 0 ) ) );
+  const auto explicitPolytope = Helper::computeLatticePolytope( samples, true, true );
+  CHECK( polytope.count() == explicitPolytope.count() );
+
+  const LatticeSet line{ Point( 0, 0 ), Point( 4, 0 ) };
+  CHECK( Helper::computeConvexHullVertices( line ).size() == 2 );
+  CHECK( Helper::computeLatticePolytope( line ).count() == 5 );
+  CHECK( Helper::computeConvexHullVertices( LatticeSet{} ).empty() );
+  CHECK_FALSE( Helper::computeLatticePolytope( LatticeSet{} ).isValid() );
 }

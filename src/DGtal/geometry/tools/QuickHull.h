@@ -41,6 +41,7 @@
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 #include <queue>
@@ -271,6 +272,7 @@ namespace DGtal
     void clear()
     {
       myStatus = Status::Uninitialized;
+      myAffineSimplex.reset();
       points.clear();
       processed_points.clear();
       input2comp.clear();
@@ -390,6 +392,7 @@ namespace DGtal
       kernel.makeInput( points, input2comp,  comp2input,
                         input_points, remove_duplicates );
       timings.push_back( tic.stopClock() );
+      if ( points.empty() ) myAffineSimplex.emplace();
       if ( points.size() <= dimension ) {
         myStatus = Status::NotFullDimensional;
         return false;
@@ -402,8 +405,8 @@ namespace DGtal
     ///
     /// @pre status() must be Status::InputInitialized
     ///
-    /// @param full_splx a `dimension+1`-simplex specified as indices in the
-    /// vector of input point.
+    /// @param full_splx a `dimension+1`-simplex specified as indices into
+    /// the processed points (after conversion and optional deduplication).
     ///
     /// @return 'true' iff this initial simplex is full dimensional,
     /// the object has then the status SimplexCompleted, otherwise
@@ -424,7 +427,10 @@ namespace DGtal
       const auto      H = kernel.compute( points, splx, full_splx.back() );
       const auto volume = kernel.volume( H, points[ full_splx.back() ] );
       if ( volume > 0 )
-        return computeSimplexConfiguration( full_splx );
+        {
+          myAffineSimplex = full_splx;
+          return computeSimplexConfiguration( full_splx );
+        }
       myStatus = Status::NotFullDimensional;
       return false;
     }
@@ -504,12 +510,21 @@ namespace DGtal
     /// returns 'false' and the status is NotFullDimensional.
     bool computeInitialSimplex()
     {
-      const auto full_simplex = pickInitialSimplex();
-      if ( full_simplex.empty() ) {
+      myAffineSimplex = pickInitialSimplex();
+      if ( myAffineSimplex->size() != dimension + 1 ) {
         myStatus = Status::NotFullDimensional;
         return false;
       }
-      return computeSimplexConfiguration( full_simplex );
+      return computeSimplexConfiguration( *myAffineSimplex );
+    }
+
+    /// Returns a maximal affine simplex when its indices are known.
+    /// Indices refer to the processed points, after deduplication if requested.
+    /// An engaged empty range denotes an empty input. A disengaged result
+    /// means the rank has not been determined.
+    const std::optional<IndexRange>& affineSimplex() const
+    {
+      return myAffineSimplex;
     }
 
     /// Computes the facets of the convex hull using Quickhull
@@ -838,6 +853,7 @@ namespace DGtal
     /// SimplexCompleted, FacetsCompleted, VerticesCompleted,
     /// InvalidRidge, InvalidConvexHull, NotFullDimensional
     Status myStatus;
+    std::optional<IndexRange> myAffineSimplex; ///< Maximal simplex in processed point indices.
 
     /// @}
     // --------------------- protected services --------------------------
@@ -1377,12 +1393,14 @@ namespace DGtal
       std::sort( on_set.begin(), on_set.end() );
     }
 
-    /// @return a full dimensional simplex as a vector of d + 1 distinct
-    /// indices of input points, or an empty vector if none was found.
+    /// @return a maximal affine simplex as indices into the processed points.
+    /// Random trials can establish full rank. Otherwise elimination determines
+    /// the exact rank and retains the maximal simplex even in reduced rank.
     IndexRange pickInitialSimplex() const
     {
       const Size          nb = points.size();
-      if ( nb < dimension + 1 ) return IndexRange();
+      using RankPoint = PointVector<dimension, InternalScalar>;
+      if ( nb < dimension + 1 ) return AffineGeometry<RankPoint>::affineSubset( points );
       IndexRange        best = pickIntegers( dimension + 1, nb );
       CombinatorialPlaneSimplex splx;
       for ( Index j = 0; j < dimension; ++j ) splx[ j ] = best[ j ];
@@ -1418,10 +1436,10 @@ namespace DGtal
             return best;
         }
       // If not found, we adopt a deterministic algorithm based on Gauss reduction.
-      best = AffineGeometry<Point>::affineSubset( points );
+      best = AffineGeometry<RankPoint>::affineSubset( points );
       if ( debug_level >= 1 )
         trace.info() << "[QuickHull::pickInitialSimplex] #affine subset = " << best.size() << std::endl;
-      return ( best.size() == (dimension+1) ) ? best : IndexRange();
+      return best;
     }
 
     /// @return a vector of d distinct integers in `{0, 1, ..., n-1}` randomly chosen.

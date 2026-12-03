@@ -361,7 +361,7 @@ meaningful after a convex hull computation:
 - QuickHull::comp2input the injective mapping giving for each processed point index its index in the input point range.
 
 - QuickHull::p2v the map giving for each processed point index its
-  index in the range of vertices (or UNASSIGNED if it is not an index)
+  index in the range of vertices (or UNASSIGNED for a nonvertex)
 
 - QuickHull::v2p the map giving for each vertex index its index in the
   range of processed points.
@@ -371,15 +371,15 @@ To sum up, the maps are as follows and give indices in respective arrays:
 \verbatim
               input2comp                        p2v
 input points ------------> processed points ----------> convex hull vertices
-(user given)               (no duplicates)                 (output)
+(user given)               (optionally deduplicated)      (output)
 
               comp2input                        v2p
 input points <------------ processed points <---------- convex hull vertices
-(user given)               (no duplicates)                 (output)
+(user given)               (optionally deduplicated)      (output)
 
 \endverbatim
 
-QuickHull:timings stores also the respective times taken by each step
+QuickHull::timings stores also the respective times taken by each step
 of the computation (see examples).
 
 
@@ -392,10 +392,25 @@ QuickHull::status. Possible states are
 - QuickHull::Status::FacetsCompleted All facets of the convex hull are identified.
 - QuickHull::Status::VerticesCompleted All vertices of the convex hull are determined.
 - QuickHull::Status::AllCompleted Same as VerticesCompleted.
-- QuickHull::Status::NotFullDimensional Error: the initial simplex is not full dimensional.
+- QuickHull::Status::NotFullDimensional The run cannot proceed in the kernel dimension. For a known maximal simplex, its size gives the affine rank.
 - QuickHull::Status::InvalidRidge Error: some ridge is not consistent (probably integer overflow).
 - QuickHull::Status::InvalidConvexHull Error: the convex hull does not contain all its points (probably integer overflow).
 
+
+QuickHull::affineSimplex returns the cached maximal affine simplex
+in processed-point indices. A nonempty simplex of size `r + 1`
+identifies rank `r`. An engaged empty range denotes an empty input.
+A disengaged result means the exact rank is unknown, which can occur
+when initialization sees too few points to reach full dimension.
+
+For a lattice hull of reduced rank, ConvexityHelper reuses a known
+simplex when handing the input to GenericLatticeConvexHull. The
+overload of GenericLatticeConvexHull::compute that takes simplex
+indices expects them in the supplied input range. Use
+QuickHull::comp2input when translating from processed indices back to
+the original input. The reduced hull remaps the simplex again after
+projecting and invokes QuickHull::setInitialSimplex with the resulting
+processed-point indices.
 
 @section dgtal_quickhull_sec3 Use ConvexityHelper as a shortcut
 
@@ -405,17 +420,34 @@ little bit less flexibility than using QuickHull directly).
 
 @subsection dgtal_quickhull_sec31 Build a lattice polytope (nD)
 
-Building a lattice polytope in nD just requires a call to
-ConvexityHelper::computeLatticePolytope.
+ConvexityHelper::computeLatticePolytope returns a closed lattice
+polytope in ambient coordinates for any affine rank.
+ConvexityHelper::computeConvexHullVertices returns the hull vertices.
+Both accept a vector of points or a LatticeSetByIntervals.
 
-\code
-std::vector<Z2i::Point> V = { Point(0,0), Point(-4,-1), Point(-3,5), Point(7,3), Point(5, -2) };
-const auto P = ConvexityHelper< 2 >::computeLatticePolytope( V );
-\endcode
+For an interval set, these methods keep at most two points per
+nonempty line. Every point on the line lies between its global
+extrema, even if the intervals have gaps. The retained points
+therefore generate the same convex hull.
 
-@note For dimension up to 3D, you may indicate if you wish your lattice
-polytope to be Minkowski summable by a cubical grid cell (see
-ConvexityHelper::computeLatticePolytope reference doc).
+@code{.cpp}
+using Helper = DGtal::ConvexityHelper<2>;
+using Point = Helper::Point;
+const DGtal::LatticeSetByIntervals<Helper::Space> points{
+  Point( 0, 0 ), Point( 4, 0 ), Point( 0, 2 ), Point( 4, 2 )
+};
+const auto polytope = Helper::computeLatticePolytope( points );
+const auto vertices = Helper::computeConvexHullVertices( points );
+@endcode
+
+Include <tt>DGtal/geometry/volumes/ConvexityHelper.h</tt> and
+<tt>DGtal/kernel/LatticeSetByIntervals.h</tt> for this example.
+
+The optional `make_minkowski_summable` argument requests additional
+constraints for axis-aligned Minkowski sums where supported. Check
+BoundedLatticePolytope::canBeSummed before performing these sums.
+A hull of reduced affine rank may have a valid half-space
+representation without the additional constraints.
 
 @subsection dgtal_quickhull_sec32 Get boundary surface of lattice convex hull (3D)
 
@@ -639,9 +671,20 @@ supplied input points had integral projected coordinates.
 An empty hull contributes zero points. The rank-zero convention
 counts a singleton as one boundary point and zero interior points.
 
-The following triangle has three vertices and four integer points
-in its affine span and hull. The fourth point is the midpoint
-\f$(1,1,1)\f$ on the edge between the last two vertices.
+@subsection dgtal_quickhull_generic_ambient Exporting the hull in ambient coordinates
+
+GenericLatticeConvexHull::getAmbientHalfSpaces exports the
+inequalities of the hull directly in ambient coordinates.
+GenericLatticeConvexHull::makeAmbientPolytope builds the corresponding
+bounded lattice polytope. In reduced rank, the export lifts the
+relative facets and adds the equations of the affine span. Each
+equation is represented by two opposite closed inequalities.
+
+The triangle below is a rank-two hull in \f$\mathbb Z^4\f$.
+Its plane satisfies \f$x+z=2y\f$ and \f$w=7\f$.
+The hull contains four lattice points, including the midpoint
+\f$m=(1,1,1,7)\f$. The point \f$q=(0,1,0,7)\f$ is in the bounding
+box and violates the plane equation.
 
 @code{.cpp}
 #include <cassert>
@@ -650,25 +693,67 @@ in its affine span and hull. The fourth point is the midpoint
 
 int main()
 {
-  using Hull = DGtal::GenericLatticeConvexHull<3>;
+  using Hull = DGtal::GenericLatticeConvexHull<4>;
   using Point = Hull::Point;
-  const std::vector<Point> triangle{ Point::zero, Point( 2, 1, 0 ),
-                                    Point( 0, 1, 2 ) };
+  const std::vector<Point> triangle{
+    Point( 0, 0, 0, 7 ), Point( 2, 1, 0, 7 ), Point( 0, 1, 2, 7 )
+  };
   Hull hull;
   if ( ! hull.compute( triangle ) ) return 1;
-  assert( hull.affine_dimension == 2 );
-  assert( hull.positions.size() == 3 );
   assert( hull.count() == 4 );
-  assert( hull.countInterior() == 0 );
-  assert( hull.countBoundary() == 4 );
-  assert( hull.countUpTo( 3 ) == 3 );
 
-  const auto& lattice = hull.affine_lattice_basis.value();
-  const Hull::InternalPoint midpoint( 1, 1, 1 );
-  const auto coordinates = lattice.coordinates( midpoint );
-  assert( lattice.recompose( coordinates ) == midpoint );
+  const auto polytope = hull.makeAmbientPolytope();
+  assert( polytope.isInside( Point( 1, 1, 1, 7 ) ) );
+  assert( ! polytope.isInside( Point( 0, 1, 0, 7 ) ) );
 }
 @endcode
+
+@htmlonly
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 490 300"
+     style="max-width: 620px" role="img" aria-labelledby="qh-triangle-title qh-triangle-desc">
+  <title id="qh-triangle-title">Oblique view of a rank-two lattice triangle</title>
+  <desc id="qh-triangle-desc">The triangle contains its three vertices and the midpoint
+  of the edge opposite the origin. A point above the origin is in the bounding box
+  but outside the affine plane.</desc>
+  <defs>
+    <marker id="qh-axis-arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#536579"/>
+    </marker>
+  </defs>
+  <g stroke-linejoin="round">
+    <polygon points="205,220 355,175 209,100 59,145" fill="#eff3f8" stroke="#a9bacb"/>
+    <polygon points="205,220 355,175 59,145" fill="#b9e3de" stroke="#16776f" stroke-width="2"/>
+    <path d="M 205 220 L 205 130" stroke="#a64037" stroke-dasharray="4 4"/>
+    <circle cx="209" cy="100" r="3" fill="#687b8f"/>
+    <g fill="#16776f">
+      <circle cx="205" cy="220" r="4.5"/><circle cx="355" cy="175" r="4.5"/>
+      <circle cx="59" cy="145" r="4.5"/><circle cx="207" cy="160" r="4.5"/>
+    </g>
+    <circle cx="205" cy="130" r="5" fill="#a64037"/>
+  </g>
+  <g fill="#24364b" font-family="sans-serif" font-size="13">
+    <text x="202" y="242">o = (0, 0, 0)</text>
+    <text x="367" y="179">a = (2, 1, 0)</text>
+    <text x="21" y="131">b = (0, 1, 2)</text>
+    <text x="217" y="160">m = (1, 1, 1)</text>
+    <text x="218" y="126" fill="#a64037">q = (0, 1, 0)</text>
+    <text x="219" y="96">x + z = 2y</text>
+    <g stroke="#536579" stroke-width="1.5" marker-end="url(#qh-axis-arrow)">
+      <path d="M 415 255 L 448 265"/><path d="M 415 255 L 415 220"/>
+      <path d="M 415 255 L 383 258"/>
+    </g>
+    <text x="453" y="272">x</text><text x="412" y="212">y</text><text x="371" y="264">z</text>
+  </g>
+</svg>
+<figcaption>Projection onto the first three coordinates, followed by an
+oblique view. All points shown have fourth coordinate w = 7.
+The teal points are the four lattice points of the hull. The gray
+point is in the affine plane beyond the triangle. The red point q is
+in the bounding box but outside the affine plane.</figcaption>
+</figure>
+@endhtmlonly
 
 @section dgtal_quickhull_sec5 Further notes
 
@@ -680,16 +765,11 @@ Since 2.0, the QuickHull and ConvexityHelper classes have been slightly improved
   uses \ref AffineGeometry to determine the exact affine dimension of the input.
 
 
-- ConvexityHelper handles a more general family of degenerated convex
-  hulls. ConvexityHelper::computeLatticePolytope and
-  Computelatticepolytope can now compute convex hulls of:
-
-  - 0D and 1D affine dimension in dD
-  - d-1D and dD affine dimension in dD
-
-  Before this version, only 2D affine dimension in 3D was possible.
-
-  @see ConvexityHelper::computeDegeneratedLatticePolytope, ConvexityHelper::computeDegeneratedConvexHullVertices
+- For hulls of any affine rank, use ConvexityHelper::computeLatticePolytope
+  or ConvexityHelper::computeConvexHullVertices. The older
+  ConvexityHelper::computeDegeneratedLatticePolytope and
+  ConvexityHelper::computeDegeneratedConvexHullVertices entry points
+  are deprecated.
 
 - method ConvexHullCommonKernel::compute( const std::vector<
   CoordinatePoint >& vpoints, const CombinatorialPlaneSimplex& simplex

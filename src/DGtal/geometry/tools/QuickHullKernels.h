@@ -118,14 +118,21 @@ namespace DGtal
       // Compute size
       Size n = 0;
       for ( auto it = itb; it != ite; ++it ) ++n;
+      if ( n == 0 )
+        {
+          output_values.clear();
+          input2output.clear();
+          output2input.clear();
+          return;
+        }
       std::vector< OutputValue > input( n );
       for ( Size i = 0; i < n; i++ )
         input[ i ] = F( *itb++ );
       if ( ! remove_duplicates ) {
         output_values.swap( input );
-        input2output.resize( input.size() );
-        output2input.resize( input.size() );
-        for ( Size i = 0; i < input.size(); ++i )
+        input2output.resize( n );
+        output2input.resize( n );
+        for ( Size i = 0; i < n; ++i )
           input2output[ i ] = output2input[ i ] = i;
       }
       else {

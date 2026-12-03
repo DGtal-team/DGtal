@@ -117,8 +117,12 @@ namespace DGtal
         auto& facets    = ptr_gen_qhull->facets;
         ptr_gen_qhull->projectForHull( proj_points, I );
 
-        // Compute convex hull using quickhull.
-        if ( ! hull.setInput( proj_points, true )
+        // Affine projection preserves independence. Remap the known
+        // simplex because QuickHull deduplicates and sorts its input.
+        typename QHull::IndexRange simplex;
+        if ( hull.setInput( proj_points, true ) )
+          for ( const auto index : I ) simplex.push_back( hull.input2comp[index] );
+        if ( simplex.empty() || ! hull.setInitialSimplex( simplex )
              || ! hull.computeConvexHull( QHull::Status::VerticesCompleted ) )
           {
             trace.error() << "[GenericLatticeConvexHullComputers::compute]"
@@ -556,8 +560,22 @@ namespace DGtal
     template < typename InputPoint >
     bool compute( const std::vector< InputPoint >& input_points )
     {
+      return compute( input_points, AffineGeometry<InternalPoint>::affineSubset( input_points ) );
+    }
+
+    /// Computes the hull using a previously found maximal affine simplex.
+    /// @param[in] input_points the input points.
+    /// @param[in] indices indices into input_points. They must identify affinely
+    /// independent points spanning the whole input, and be empty for empty input.
+    /// @return true if the hull computation succeeds.
+    template <typename InputPoint>
+    bool compute( const std::vector<InputPoint>& input_points, const IndexRange& indices )
+    {
       clear();
-      const auto indices = AffineGeometry<InternalPoint>::affineSubset( input_points );
+      if ( indices.size() > dimension + 1 || indices.empty() != input_points.empty() )
+        return false;
+      for ( const auto i : indices )
+        if ( i >= input_points.size() ) return false;
       points.resize( input_points.size() );
       for ( Size i = 0; i < points.size(); ++i )
         for ( Dimension j = 0; j < dimension; ++j )

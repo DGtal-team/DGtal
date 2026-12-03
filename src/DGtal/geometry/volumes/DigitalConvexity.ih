@@ -339,7 +339,7 @@ is0Convex( const PointRange& X ) const
 {
   if ( X.empty() ) return true;
   const auto P = makePolytope( X );
-  return P.count() == X.size();
+  return P.count() == (DGtal::BoundedLatticePolytope<DGtal::SpaceND<3>>::Integer)X.size();
 }
 
 //-----------------------------------------------------------------------------
@@ -352,7 +352,10 @@ is0Convex( const LatticeSet& X ) const
   const auto count = makePolytope( X ).count();
   // The hull is unchanged by taking row extrema, but the cardinality test
   // must include every input point, including those inside each row.
-  return count == X.size();
+  if constexpr ( std::is_integral_v<decltype(count)> )
+    return std::cmp_equal( count, X.size() );
+  else
+    return count == X.size();
 }
 
 //-----------------------------------------------------------------------------

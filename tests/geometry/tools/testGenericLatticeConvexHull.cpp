@@ -322,3 +322,52 @@ TEST_CASE( "Ambient constraints also handle empty hulls, points and segments",
   CHECK_FALSE( polytope.isInside( o + Point{ 1, -1, 0, 0 } ) );
   CHECK( polytope.count() == 5 );
 }
+
+TEST_CASE( "QuickHull shares a maximal affine simplex with the reduced hull",
+           "[generic_lattice_convex_hull][affine_simplex]" )
+{
+  using Hull = DGtal::GenericLatticeConvexHull<4>;
+  using Point = Hull::Point;
+  using QuickHull = DGtal::QuickHull<Hull::Kernel>;
+  const Point o{ 4, -3, 5, 7 };
+  const Point u{ 2, 1, 0, 0 };
+  const Point v{ 0, 1, 2, 0 };
+  const std::vector<Point> triangle{
+    o + 2 * v, o + u, o + Point{ 1, 1, 1, 0 }, o, o + v, o + 2 * u, o + 2 * v };
+  QuickHull quick;
+  REQUIRE( quick.setInput( triangle ) );
+  CHECK_FALSE( quick.computeConvexHull() );
+  REQUIRE( quick.status() == QuickHull::Status::NotFullDimensional );
+  REQUIRE( quick.affineSimplex().has_value() );
+  REQUIRE( quick.affineSimplex()->size() == 3 );
+
+  Hull::IndexRange inputIndices;
+  for ( const auto index : *quick.affineSimplex() )
+    {
+      REQUIRE( index < quick.comp2input.size() );
+      const auto originalIndex = quick.comp2input[index];
+      REQUIRE( originalIndex < triangle.size() );
+      CHECK( quick.points[index] == triangle[originalIndex] );
+      inputIndices.push_back( originalIndex );
+    }
+
+  Hull hull;
+  REQUIRE( hull.compute( triangle, inputIndices ) );
+  CHECK( hull.affine_dimension == 2 );
+  const std::set<Point> vertices( hull.positions.begin(), hull.positions.end() );
+  const std::set<Point> expected{ o, o + 2 * u, o + 2 * v };
+  CHECK( vertices == expected );
+  CHECK( hull.count() == 9 );
+
+  CHECK_FALSE( quick.setInput( std::vector<Point>{ o, o + u } ) );
+  CHECK_FALSE( quick.affineSimplex().has_value() );
+  CHECK_FALSE( quick.setInput( std::vector<Point>{} ) );
+  REQUIRE( quick.affineSimplex().has_value() );
+  CHECK( quick.affineSimplex()->empty() );
+
+  // Index maps are also populated when no deduplication is requested.
+  REQUIRE( quick.setInput( triangle, false ) );
+  REQUIRE( quick.comp2input.size() == triangle.size() );
+  for ( std::size_t i = 0; i < triangle.size(); ++i )
+    CHECK( quick.comp2input[i] == i );
+}
