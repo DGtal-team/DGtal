@@ -459,6 +459,71 @@ DGtal::functions::extendedGcd
 
 //-----------------------------------------------------------------------------
 template <typename TComponent>
+std::size_t
+DGtal::functions::computeUnimodularRowEchelonForm(
+  std::vector< std::vector< TComponent > >& A,
+  std::vector< std::vector< TComponent > >& U )
+{
+  if ( &A == &U )
+    throw std::invalid_argument( "The input and transformation must be distinct" );
+  const std::size_t rows = A.size();
+  const std::size_t cols = A.empty() ? 0 : A.front().size();
+  for ( const auto& row : A )
+    if ( row.size() != cols )
+      throw std::invalid_argument( "The input matrix must be rectangular" );
+
+  U.assign( rows, std::vector<TComponent>( rows, 0 ) );
+  for ( std::size_t i = 0; i < rows; ++i ) U[ i ][ i ] = 1;
+
+  std::size_t rank = 0;
+  for ( std::size_t col = 0; col < cols && rank < rows; ++col )
+    {
+      std::size_t pivot = rank;
+      while ( pivot < rows && A[ pivot ][ col ] == 0 ) ++pivot;
+      if ( pivot == rows ) continue;
+      if ( pivot != rank )
+        {
+          std::swap( A[ pivot ], A[ rank ] );
+          std::swap( U[ pivot ], U[ rank ] );
+        }
+
+      for ( std::size_t i = rank + 1; i < rows; ++i )
+        {
+          const TComponent a = A[ rank ][ col ];
+          const TComponent b = A[ i ][ col ];
+          if ( b == 0 ) continue;
+          TComponent x, y;
+          const TComponent g = functions::extendedGcd( x, y, a, b );
+          const TComponent lowerLeft = -( b / g );
+          const TComponent lowerRight = a / g;
+          // The two-row operation has determinant (x*a + y*b)/g = 1.
+          // Apply it to U as well, preserving A = U * (original A).
+          const auto combineRows = [&]( auto& matrix, std::size_t firstColumn )
+            {
+              auto& upper = matrix[ rank ];
+              auto& lower = matrix[ i ];
+              for ( std::size_t j = firstColumn; j < upper.size(); ++j )
+                {
+                  const TComponent previousUpper = upper[ j ];
+                  upper[ j ] = x * previousUpper + y * lower[ j ];
+                  lower[ j ] = lowerLeft * previousUpper + lowerRight * lower[ j ];
+                }
+            };
+          combineRows( A, col ); // earlier columns are zero on both rows
+          combineRows( U, 0 );
+        }
+      if ( A[ rank ][ col ] < 0 )
+        {
+          functions::negate( A[ rank ] );
+          functions::negate( U[ rank ] );
+        }
+      ++rank;
+    }
+  return rank;
+}
+
+//-----------------------------------------------------------------------------
+template <typename TComponent>
 std::vector< std::vector< TComponent > >
 DGtal::functions::computeOrthogonalLattice( std::vector< TComponent > N )
 {

@@ -44,6 +44,7 @@
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include "DGtal/base/Common.h"
 #include "DGtal/geometry/tools/AffineGeometry.h"
@@ -455,6 +456,7 @@ namespace DGtal
     /// for the input points in integer arithmetic, and 1 in real arithmetic.
     /// A factor of 1 only describes the input points and does not certify
     /// that this basis generates all lattice points of the affine space.
+    /// @see AffineLatticeBasis for lattice-point counting.
     /// @throws std::invalid_argument if the output dimension is wrong or
     /// an input point is outside the affine space.
     /// @throws std::logic_error if the basis is invalid.

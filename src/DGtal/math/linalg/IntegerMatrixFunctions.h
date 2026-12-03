@@ -41,6 +41,8 @@
 
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
+#include <stdexcept>
+#include <utility>
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/ArithmeticConversionTraits.h"
 #include "DGtal/arithmetic/IntegerComputer.h"
@@ -399,6 +401,23 @@ namespace DGtal
     TComponent
     extendedGcd( std::vector<TComponent> &C, const std::vector<TComponent> &A );
 
+
+    /// Reduces the rectangular integer matrix \a A to row echelon form
+    /// using unimodular row operations. If D denotes its initial value,
+    /// the result satisfies A = U D, with all zero rows below the pivots.
+    ///
+    /// @tparam TComponent a signed integer type. All intermediate values
+    /// must fit in this type. Use arbitrary precision when no bound is known.
+    /// @param[in,out] A the input matrix, replaced by its row echelon form.
+    /// @param[out] U the square unimodular matrix of row operations.
+    /// @return the rank, which is the number of nonzero rows of the result.
+    /// @throws std::invalid_argument if the rows differ in length or A and U
+    /// are the same object.
+    template <typename TComponent>
+    std::size_t
+    computeUnimodularRowEchelonForm(
+      std::vector< std::vector< TComponent > >& A,
+      std::vector< std::vector< TComponent > >& U );
 
     /// Computes a basis of the orthogonal lattice to the vector \a N,
     /// i.e. it has n-1 vectors if N had n components. It essentially
