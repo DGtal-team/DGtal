@@ -31,6 +31,9 @@
 #include <iostream>
 #include <vector>
 #include <algorithm>
+#include <limits>
+#include <random>
+#include <stdexcept>
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/SpaceND.h"
 #include "DGtal/geometry/tools/AffineGeometry.h"
@@ -851,4 +854,115 @@ TEST_CASE( "ConvexityHelper extracts a hull from interval sets with gaps",
   CHECK( Helper::computeLatticePolytope( line ).count() == 5 );
   CHECK( Helper::computeConvexHullVertices( LatticeSet{} ).empty() );
   CHECK_FALSE( Helper::computeLatticePolytope( LatticeSet{} ).isValid() );
+}
+
+TEST_CASE( "Integer planar slice hulls handle degeneracies and wide coordinates",
+           "[convexity][slice_hull]" )
+{
+  using Helper = DGtal::ConvexityHelper<3, DGtal::int64_t, DGtal::BigInteger>;
+  using Point = Helper::Point;
+  using Points = Helper::PointRange;
+  const auto lo = std::numeric_limits<DGtal::int64_t>::min();
+  const auto hi = std::numeric_limits<DGtal::int64_t>::max();
+  const Points rectangle{ Point(lo, 7, lo), Point(hi, 7, lo),
+                          Point(hi, 7, hi), Point(lo, 7, hi) };
+  auto input = rectangle;
+  input.insert( input.end(), { Point(0, 7, 0), rectangle[2], Point(lo, 7, 0) } );
+  REQUIRE( Helper::computeConvexHull2D( input, 0, 2 ) == rectangle );
+  REQUIRE( Helper::computeConvexHull2D( {}, 0, 2 ).empty() );
+  const Points singleton{ rectangle.front() };
+  REQUIRE( Helper::computeConvexHull2D( singleton, 0, 2 ) == singleton );
+  const Points endpoints{ rectangle.front(), rectangle[1] };
+  REQUIRE( Helper::computeConvexHull2D(
+             { rectangle[1], Point(0, 7, lo), rectangle.front(), rectangle[1] },
+             0, 2 ) == endpoints );
+  REQUIRE_THROWS_AS( Helper::computeConvexHull2D( input, 0, 0 ), std::invalid_argument );
+  input.emplace_back( 0, 8, 0 );
+  REQUIRE_THROWS_AS( Helper::computeConvexHull2D( input, 0, 2 ), std::invalid_argument );
+}
+
+template <int Dim>
+void checkSliceReduction()
+{
+  using Helper = DGtal::ConvexityHelper<Dim, int, DGtal::int64_t>;
+  using Space = typename Helper::Space;
+  using Point = typename Helper::Point;
+  using Points = typename Helper::PointRange;
+  const auto sorted = []( Points points )
+    {
+      std::sort( points.begin(), points.end() );
+      return points;
+    };
+  std::mt19937 rng( 713 + Dim );
+  std::uniform_int_distribution<int> coordinate( -6, 6 );
+  for ( bool fullDimensional : { false, true } )
+    {
+      Points input;
+      for ( int i = 0; i < 100; ++i )
+        {
+          Point p;
+          for ( DGtal::Dimension k = 0; k < Dim; ++k )
+            p[k] = !fullDimensional && k >= 2 ? p[0] + 2*p[1] : coordinate( rng );
+          input.push_back( p );
+        }
+      input.push_back( input.front() );
+      const auto expected = sorted( Helper::computeConvexHullVertices( input ) );
+      REQUIRE_FALSE( expected.empty() );
+      DGtal::UnorderedSetByBlock<Point, DGtal::Splitter<Point, DGtal::uint64_t>> blocks;
+      blocks.insert( input.begin(), input.end() );
+      REQUIRE( sorted( Helper::computeConvexHullVerticesBySlices( blocks ) ) == expected );
+      for ( DGtal::Dimension transverse = 1; transverse < Dim; ++transverse )
+        {
+          REQUIRE( sorted( Helper::convexHullSliceCandidates( blocks, transverse ) )
+                   == sorted( Helper::convexHullSliceCandidates( input, transverse, 0 ) ) );
+          REQUIRE( sorted( Helper::computeConvexHullVerticesBySlices( blocks, transverse ) )
+                   == expected );
+        }
+      for ( DGtal::Dimension packing = 0; packing < Dim; ++packing )
+        {
+          const DGtal::LatticeSetByIntervals<Space> packed( input.begin(), input.end(), packing );
+          REQUIRE( sorted( Helper::computeConvexHullVerticesBySlices( packed ) ) == expected );
+          for ( DGtal::Dimension transverse = 0; transverse < Dim; ++transverse )
+            if ( transverse != packing )
+              {
+                auto fromPoints = Helper::convexHullSliceCandidates( input, transverse, packing );
+                auto fromRows = Helper::convexHullSliceCandidates( packed, transverse );
+                REQUIRE( sorted( fromPoints ) == sorted( fromRows ) );
+                REQUIRE( sorted( Helper::computeConvexHullVerticesBySlices(
+                                   input, transverse, packing ) ) == expected );
+              }
+        }
+    }
+}
+
+TEST_CASE( "Parallel slice reduction preserves ambient hull vertices",
+           "[convexity][slice_hull]" )
+{
+  checkSliceReduction<2>();
+  checkSliceReduction<3>();
+  checkSliceReduction<4>();
+}
+
+
+TEST_CASE( "Block slice reduction handles gapped and adjacent 32-bit words",
+           "[convexity][slice_hull]" )
+{
+  using Helper = DGtal::ConvexityHelper<2, int, DGtal::int64_t>;
+  using Point = Helper::Point;
+  using Points = Helper::PointRange;
+  DGtal::UnorderedSetByBlock<Point> blocks;
+  REQUIRE( Helper::computeConvexHullVerticesBySlices( blocks ).empty() );
+  const Points points{ Point(-32, 0), Point(-25, 0), Point(-1, 0),
+                       Point(0, 0), Point(5, 0), Point(31, 0), Point(32, 0),
+                       Point(55, 1) };
+  blocks.insert( points.begin(), points.end() );
+  auto extrema = blocks.blockBitExtrema();
+  std::sort( extrema.begin(), extrema.end() );
+  const Points expected{ Point(-32, 0), Point(-1, 0), Point(0, 0),
+                         Point(31, 0), Point(32, 0), Point(55, 1) };
+  REQUIRE( extrema == expected );
+  REQUIRE( Helper::computeConvexHullVerticesBySlices( blocks, 1 )
+           == Helper::computeConvexHull2D( points, 1, 0 ) );
+  REQUIRE_THROWS_AS( Helper::convexHullSliceCandidates( blocks, 0 ),
+                     std::invalid_argument );
 }

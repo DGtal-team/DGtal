@@ -31,6 +31,7 @@
 #include <cstdlib>
 #include "DGtal/kernel/IntegerConverter.h"
 #include "DGtal/geometry/tools/GenericLatticeConvexHull.h"
+#include "DGtal/geometry/tools/LatticeConvexHullBySlices.h"
 //////////////////////////////////////////////////////////////////////////////
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -487,6 +488,114 @@ DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::
 computeConvexHullVertices( const LatticeSetByIntervals<TSpace>& input_points )
 {
   return computeConvexHullVertices( input_points.extremaAlongAxis(), false );
+}
+
+//-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::PointRange
+DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::
+computeConvexHull2D( const PointRange& input_points, Dimension x, Dimension y )
+  requires (dim >= 2)
+{
+  return detail::LatticeConvexHullBySlices<Point>::reduce( input_points, x, y, false, true );
+}
+
+//-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::PointRange
+DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::
+convexHullSliceCandidates( const PointRange& input_points, Dimension x, Dimension y )
+  requires (dim >= 2)
+{
+  return detail::LatticeConvexHullBySlices<Point>::reduce( input_points, x, y );
+}
+
+//-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+template < typename TSpace >
+typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::PointRange
+DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::
+convexHullSliceCandidates( const LatticeSetByIntervals<TSpace>& input_points )
+  requires (dim >= 2)
+{
+  using Slices = detail::LatticeConvexHullBySlices<Point>;
+  auto extrema = input_points.extremaAlongAxis();
+  const auto packing = input_points.axis();
+  const auto transverse = Slices::widestTransverseAxis( extrema, packing );
+  return Slices::reduce( std::move( extrema ), transverse, packing, true );
+}
+
+//-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+template < typename TSpace >
+typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::PointRange
+DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::
+convexHullSliceCandidates( const LatticeSetByIntervals<TSpace>& input_points,
+                           Dimension transverse )
+  requires (dim >= 2)
+{
+  using Slices = detail::LatticeConvexHullBySlices<Point>;
+  Slices::checkAxes( transverse, input_points.axis() );
+  return Slices::reduce( input_points.extremaAlongAxis(), transverse, input_points.axis(), true );
+}
+
+//-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::PointRange
+DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::
+computeConvexHullVerticesBySlices( const PointRange& input_points, Dimension x, Dimension y )
+  requires (dim >= 2)
+{
+  auto candidates = convexHullSliceCandidates( input_points, x, y );
+  if constexpr ( dim == 2 ) return candidates;
+  else return computeConvexHullVertices( candidates, false );
+}
+
+//-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+template < typename TSpace >
+typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::PointRange
+DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::
+computeConvexHullVerticesBySlices( const LatticeSetByIntervals<TSpace>& input_points )
+  requires (dim >= 2)
+{
+  auto candidates = convexHullSliceCandidates( input_points );
+  if constexpr ( dim == 2 ) return candidates;
+  else return computeConvexHullVertices( candidates, false );
+}
+
+//-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+template < typename TWord, typename THash, typename TEqual, typename TAllocator >
+typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::PointRange
+DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::
+convexHullSliceCandidates(
+  const UnorderedSetByBlock<Point, Splitter<Point, TWord>, THash, TEqual, TAllocator>& input_points,
+  std::optional<Dimension> transverse )
+  requires (dim >= 2)
+{
+  using Slices = detail::LatticeConvexHullBySlices<Point>;
+  constexpr auto packing = Splitter<Point, TWord>::packingAxis;
+  if ( transverse ) Slices::checkAxes( *transverse, packing );
+  auto extrema = input_points.blockBitExtrema();
+  const auto axis = transverse ? *transverse : Slices::widestTransverseAxis( extrema, packing );
+  // Hash table traversal does not order the extrema inside each slice.
+  return Slices::reduce( std::move( extrema ), axis, packing );
+}
+
+//-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+template < typename TWord, typename THash, typename TEqual, typename TAllocator >
+typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::PointRange
+DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::
+computeConvexHullVerticesBySlices(
+  const UnorderedSetByBlock<Point, Splitter<Point, TWord>, THash, TEqual, TAllocator>& input_points,
+  std::optional<Dimension> transverse )
+  requires (dim >= 2)
+{
+  auto candidates = convexHullSliceCandidates( input_points, transverse );
+  if constexpr ( dim == 2 ) return candidates;
+  else return computeConvexHullVertices( candidates, false );
 }
 
 //-----------------------------------------------------------------------------

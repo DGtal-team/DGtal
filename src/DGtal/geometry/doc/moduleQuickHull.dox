@@ -755,6 +755,113 @@ in the bounding box but outside the affine plane.</figcaption>
 </figure>
 @endhtmlonly
 
+@section dgtal_quickhull_cgal Comparison with CGAL on integer point sets
+
+The benchmark uses full-dimensional integer point sets in dimensions 2 to 5.
+The inputs are lattice balls, filled boxes, and uniform samples without
+replacement from the integer box `[-80,80]^d`. DGtal uses the integral
+QuickHull kernel with 32-bit coordinates and 64-bit internal arithmetic.
+It maintains non-simplicial facets, with a direct ridge test in dimension 4
+and an affine rank test for ridge adjacency from dimension 5 onward.
+
+CGAL 6.0.1 is tested through three interfaces.
+
+- In 2D and 3D, `convex_hull_2` and `convex_hull_3` use the
+  `Exact_predicates_inexact_constructions_kernel` (EPICK). The input
+  integers are exactly representable as doubles. The 3D result is
+  a triangular surface mesh.
+  [CGAL 3D convex hulls](https://doc.cgal.org/6.0.1/Convex_hull_3/index.html)
+- In 4D and 5D, the historical `Convex_hull_d<Homogeneous_d<Gmpz>>`
+  interface computes the hull directly with exact multiprecision
+  arithmetic and produces a simplicial boundary. This interface is
+  deprecated.
+  [CGAL dD convex hulls](https://doc.cgal.org/6.0.1/Convex_hull_d/index.html)
+- A second 4D and 5D implementation uses
+  `CGAL::Triangulation<CGAL::Epick_d<CGAL::Dimension_tag<D>>>` with
+  filtered exact predicates. It constructs a volume triangulation.
+  Each full cell incident to the infinite vertex gives a boundary
+  simplex by dropping that vertex.
+  [CGAL dD triangulations](https://doc.cgal.org/6.0.1/Triangulation/index.html)
+
+Times are in milliseconds. Each engine runs once for warm-up and three
+times for timing for each of three seeds. The tables report the median
+of the three per-seed medians. Measurements use GCC 14.2 with `-O3` on
+one logical core of an AMD EPYC 9V74. Input generation and correctness
+checks are outside the timed region. The fastest total time within
+each row is in bold. Facet and cell counts describe the output and
+are reported separately from the times.
+
+@subsection dgtal_quickhull_cgal_direct Direct convex hull interfaces
+
+The times include point conversion and hull construction. The facet
+counts refer to DGtal's geometric facets and CGAL's boundary simplices,
+respectively. Across all 33 paired runs, the primitive supporting
+hyperplanes agree and the CGAL boundary contains every DGtal hull
+vertex. The numbers in dimensions 4 and 5 apply to the historical CGAL
+interface and its multiprecision kernel.
+
+| Input | Points | DGtal total | CGAL total | DGtal facets | CGAL simplices |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2D Lattice ball | 20,081 | **1.100** | 1.110 | 60 | 60 |
+| 2D Uniform cloud | 20,000 | **0.843** | 2.162 | 5 | 5 |
+| 3D Lattice ball | 24,405 | **6.506** | 12.504 | 620 | 872 |
+| 3D Uniform cloud | 20,000 | **2.709** | 6.164 | 115 | 174 |
+| 3D Filled box | 19,683 | **1.505** | 5.713 | 6 | 12 |
+| 4D Lattice ball | 3,121 | **18.502** | 1242.400 | 688 | 2740 |
+| 4D Uniform cloud | 2,000 | **9.930** | 437.935 | 1194 | 1344 |
+| 4D Filled box | 625 | **0.684** | 538.461 | 8 | 694 |
+| 5D Lattice ball | 221 | **14.048** | 414.927 | 232 | 2294 |
+| 5D Uniform cloud | 500 | **80.386** | 1179.480 | 3742 | 3742 |
+| 5D Filled box | 243 | **3.724** | 1061.740 | 10 | 1590 |
+
+@subsection dgtal_quickhull_cgal_boundary CGAL triangulation and simplicial boundary
+
+Here the CGAL time includes point conversion, volume triangulation
+and extraction of the boundary simplices. The boundary can contain
+extra points on edges or facets of the hull. The timings compare the
+cost of producing these different representations.
+
+| Input | Points | DGtal total | CGAL boundary total | CGAL volume cells | CGAL boundary simplices |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4D Lattice ball | 3,121 | **17.004** | 21.811 | 31577 | 3773 |
+| 4D Uniform cloud | 2,000 | **10.854** | 11.113 | 16223 | 1386 |
+| 4D Filled box | 625 | **0.680** | 3.263 | 3611 | 2627 |
+| 5D Lattice ball | 221 | 14.638 | **6.138** | 6435 | 3300 |
+| 5D Uniform cloud | 500 | 85.275 | **20.138** | 23368 | 3742 |
+| 5D Filled box | 243 | **3.578** | 4.141 | 3213 | 3490 |
+
+@subsection dgtal_quickhull_cgal_geometry Comparison with the same geometric outputs
+
+For a like-for-like comparison of extreme vertices and supporting
+hyperplanes, the CGAL timings below also include post-processing.
+Each boundary simplex supplies an integer hyperplane equation, which
+is normalized by the greatest common divisor of its coefficients and
+with a canonical sign. The normal and the constant term identify
+coincident supporting hyperplanes and distinguish parallel planes at
+different offsets. The grouping also records the distinct supporting
+planes incident to each point of the boundary.
+
+A point is extreme exactly when its incident plane normals span the
+ambient space. The benchmark checks this rank by exact integer
+elimination. The time includes plane extraction and grouping, incidence
+construction, and extreme-vertex filtering. It excludes reconstruction
+of the adjacency graph between the merged facets. The extreme vertex
+sets and primitive supporting hyperplanes agree in all 18 paired runs.
+
+| Input | Points | DGtal total | CGAL through boundary | CGAL planes and incidences | CGAL vertex filtering | CGAL total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4D Lattice ball | 3,121 | **18.780** | 22.542 | 1.361 | 1.240 | 25.013 |
+| 4D Uniform cloud | 2,000 | **9.276** | 12.780 | 0.639 | 0.545 | 14.319 |
+| 4D Filled box | 625 | **0.721** | 3.871 | 0.728 | 0.026 | 4.732 |
+| 5D Lattice ball | 221 | 15.503 | 6.620 | 1.432 | 0.316 | **8.359** |
+| 5D Uniform cloud | 500 | 87.554 | 20.973 | 2.933 | 1.300 | **25.831** |
+| 5D Filled box | 243 | **3.836** | 4.162 | 1.343 | 0.055 | 5.567 |
+
+The phase columns and the totals are medians computed independently.
+With this output, DGtal is faster on the three tested 4D families and
+on the 5D filled box. The CGAL triangulation is faster on the tested
+5D lattice ball and uniform cloud.
+
 @section dgtal_quickhull_sec5 Further notes
 
 Since 2.0, the QuickHull and ConvexityHelper classes have been slightly improved:

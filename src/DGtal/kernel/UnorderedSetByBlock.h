@@ -28,6 +28,7 @@
 
 #include <iterator>
 #include <unordered_map>
+#include <vector>
 #include <boost/iterator/iterator_facade.hpp>
 #include <climits>
 #include "DGtal/base/Common.h"
@@ -74,6 +75,9 @@ namespace DGtal
     BOOST_CONCEPT_ASSERT(( concepts::CBoundedNumber< Word > ));
     BOOST_CONCEPT_ASSERT(( concepts::CUnsignedNumber< Word > ));
 
+    /// Coordinate packed into a word by the standard splitter.
+    static constexpr Dimension packingAxis = 0;
+
     /// Splits an element \a e into a pair grouping its block
     /// coordinates and its bit within this block.
     ///
@@ -86,8 +90,8 @@ namespace DGtal
     split( Element e )
     {
       auto block_coords =
-        ( e[ 0 ] & static_cast<Coordinate>( sizeof( Word ) * CHAR_BIT - 1 ) );
-      e[ 0 ] -= block_coords;
+        ( e[ packingAxis ] & static_cast<Coordinate>( sizeof( Word ) * CHAR_BIT - 1 ) );
+      e[ packingAxis ] -= block_coords;
       return { e, block_coords };
     }
 
@@ -101,7 +105,7 @@ namespace DGtal
     Element
     join( Element e, Coordinate x )
     {
-      e[ 0 ] |= x;
+      e[ packingAxis ] |= x;
       return e;
     }
 
@@ -116,7 +120,7 @@ namespace DGtal
     join( const std::pair< Element, Coordinate >& p )
     {
       Element ge = p.first;
-      ge[ 0 ] |= p.second;
+      ge[ packingAxis ] |= p.second;
       return ge;
     }
   };
@@ -595,6 +599,27 @@ namespace DGtal
     /// @note Specific to this data structure.
     /// @return the number of blocks stored in the container.
     size_type blocks() const noexcept { return my_elements.size(); }
+
+    /// Reconstructs the keys at the lowest and highest occupied bit of
+    /// each block. A singleton block contributes a single key. The output
+    /// follows block traversal order, with the low bit first within a block.
+    /// @return The extreme keys in bit order, in O(blocks()) time.
+    /// With DGtal::Splitter these are axial extrema of the occupied points
+    /// in each block. Distinct blocks on the same line are processed separately.
+    std::vector<Key> blockBitExtrema() const
+    {
+      std::vector<Key> extrema;
+      extrema.reserve( blocks() );
+      for ( const auto& [key, word] : my_elements )
+        {
+          const auto lo = Bits::leastSignificantBit( word );
+          const auto hi = Bits::mostSignificantBit( word );
+          extrema.push_back( my_splitter.join( key, static_cast<Coordinate>( lo ) ) );
+          if ( lo != hi )
+            extrema.push_back( my_splitter.join( key, static_cast<Coordinate>( hi ) ) );
+        }
+      return extrema;
+    }
 
     /// @note Specific to this data structure.
     /// @return an evaluation of the memory usage of this data structure.

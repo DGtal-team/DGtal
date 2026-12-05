@@ -40,7 +40,15 @@
 
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
+#include <array>
+#include <cstdlib>
+#include <cstdint>
 #include <iostream>
+#include <iterator>
+#include <limits>
+#include <type_traits>
+#include <map>
+#include <random>
 #include <optional>
 #include <string>
 #include <vector>
@@ -163,7 +171,9 @@ namespace DGtal
       HalfSpace  H; ///< the facet geometry
       IndexRange neighbors;   ///< neighbor facets
       IndexRange outside_set; ///< outside set, i.e. points above this facet
-      IndexRange on_set;      ///< on set, i.e. points on this facet, *sorted*
+      /// Sorted indices of points incident to this facet. Coplanar merges
+      /// unite these lists without filtering for geometric extremality.
+      IndexRange on_set;
       Index below; ///< index of point that is below this facet
 
       Facet() = default;
@@ -225,7 +235,7 @@ namespace DGtal
       }
       Size variableMemory() const
       {
-        Size M;
+        Size M = 0;
         M += neighbors.capacity()   * sizeof( Index );
         M += outside_set.capacity() * sizeof( Index );
         M += on_set.capacity()      * sizeof( Index );
@@ -255,11 +265,29 @@ namespace DGtal
     /// @name Standard services (construction, initialization, accessors)
     /// @{
 
+    /// Counts work in the search for adjacencies between new facets.
+    struct AdjacencyStatistics
+    {
+      Size pairs = 0;      ///< All possible pairs.
+      Size tested = 0;     ///< Calls to the geometric neighbor predicate.
+      Size rankTests = 0;  ///< Pairs reaching a rank or minor computation.
+    };
+
+    /// Enables counters for a separate, instrumented run.
+    void enableAdjacencyStatistics() { myAdjacencyStatistics.emplace(); }
+
+    /// Returns statistics if collection has been enabled.
+    const std::optional<AdjacencyStatistics>& adjacencyStatistics() const
+    { return myAdjacencyStatistics; }
+
     /// Default constructor
     /// @param[in] K_ a kernel for computing facet geometries.
     /// @param[in] dbg the trace level, from 0 (no) to 3 (very verbose).
-    QuickHull( const Kernel& K_ = Kernel(), int dbg = 0 )
-      : kernel( K_ ), debug_level( dbg ), myStatus( Status::Uninitialized )
+    /// @param[in] minIncidenceFacets Minimum number of new facets for
+    /// testing the incidence filter in dimension 4 and above. Zero disables it.
+    QuickHull( const Kernel& K_ = Kernel(), int dbg = 0, Size minIncidenceFacets = 0 )
+      : kernel( K_ ), debug_level( dbg ), myStatus( Status::Uninitialized ),
+        myMinIncidenceFacets( minIncidenceFacets )
     {}
 
     /// @return the current status of this object, in Uninitialized,
@@ -273,6 +301,7 @@ namespace DGtal
     {
       myStatus = Status::Uninitialized;
       myAffineSimplex.reset();
+      if ( myAdjacencyStatistics ) myAdjacencyStatistics.emplace();
       points.clear();
       processed_points.clear();
       input2comp.clear();
@@ -401,6 +430,101 @@ namespace DGtal
       return true;
     }
 
+    /// Extends a completed full-dimensional hull with one batch of points.
+    /// The kernel converts the batch in input order. Existing point indices
+    /// and mappings are preserved. New input indices follow earlier inputs.
+    /// With deduplication disabled, each new computational point is appended.
+    /// Facet and vertex indices may change.
+    /// @tparam InputPoint A point type accepted by the kernel's makeInput.
+    /// @param input_points The batch to insert.
+    /// @param remove_duplicates Reuse indices of equal converted points,
+    /// including duplicates within the batch.
+    /// @return True on success, with the original completion stage restored.
+    /// Returns false without changes if the current stage is unsuitable.
+    /// A failed geometric update leaves the hull in an error state.
+    template <typename InputPoint>
+    bool addPoints( const std::vector<InputPoint>& input_points,
+                    bool remove_duplicates = false )
+    {
+      const auto target = status();
+      if ( target < Status::FacetsCompleted || target > Status::AllCompleted )
+        return false;
+      if ( input_points.empty() ) return true;
+
+      std::vector<Point> batch;
+      IndexRange inputToBatch, batchToInput;
+      kernel.makeInput( batch, inputToBatch, batchToInput, input_points, false );
+      const Index firstPoint = points.size();
+      const Index firstInput = input2comp.size();
+      IndexRange oldOrNew( batch.size() );
+      IndexRange newRepresentatives;
+      std::vector<Point> newPoints;
+      if ( remove_duplicates )
+        {
+          std::map<Point, Index> indices;
+          for ( Index p = 0; p < firstPoint; ++p ) indices.try_emplace( points[p], p );
+          for ( Index p = 0; p < batch.size(); ++p )
+            {
+              const auto [it, inserted] = indices.try_emplace( batch[p], firstPoint + newPoints.size() );
+              oldOrNew[p] = it->second;
+              if ( inserted )
+                {
+                  newPoints.push_back( std::move( batch[p] ) );
+                  newRepresentatives.push_back( firstInput + batchToInput[p] );
+                }
+            }
+        }
+      else
+        {
+          newPoints.swap( batch );
+          for ( Index p = 0; p < newPoints.size(); ++p ) oldOrNew[p] = firstPoint + p;
+          newRepresentatives.swap( batchToInput );
+          for ( auto& i : newRepresentatives ) i += firstInput;
+        }
+
+      try
+        {
+          points.insert( points.end(), std::make_move_iterator( newPoints.begin() ),
+                         std::make_move_iterator( newPoints.end() ) );
+          comp2input.insert( comp2input.end(), newRepresentatives.begin(), newRepresentatives.end() );
+          for ( const auto p : inputToBatch ) input2comp.push_back( oldOrNew[p] );
+          assignment.resize( points.size(), UNASSIGNED );
+          bool expands = false;
+          for ( Index p = firstPoint; p < points.size(); ++p )
+            {
+              for ( Index f = 0; f < facets.size(); ++f )
+                if ( above( facets[f], points[p] ) )
+                  {
+                    facets[f].outside_set.push_back( p );
+                    assignment[p] = f;
+                    expands = true;
+                    break;
+                  }
+              if ( assignment[p] == UNASSIGNED ) processed_points.push_back( p );
+            }
+
+          if ( ! expands )
+            {
+              if ( target >= Status::VerticesCompleted )
+                {
+                  p2v.resize( points.size(), UNASSIGNED );
+                  facet_counter[0] += newPoints.size();
+                }
+              return true;
+            }
+
+          p2v.clear();
+          v2p.clear();
+          myStatus = Status::SimplexCompleted;
+          return computeConvexHull( target );
+        }
+      catch ( ... )
+        {
+          myStatus = Status::InvalidConvexHull;
+          throw;
+        }
+    }
+
     /// Sets the initial full dimensional simplex
     ///
     /// @pre status() must be Status::InputInitialized
@@ -414,7 +538,9 @@ namespace DGtal
     bool setInitialSimplex( const IndexRange& full_splx )
     {
       if ( status() != Status::InputInitialized ) return false;
-      if ( full_splx.size() != dimension + 1 )
+      if ( full_splx.size() != dimension + 1
+           || std::any_of( full_splx.begin(), full_splx.end(),
+                           [&]( Index p ) { return p >= points.size(); } ) )
         {
           trace.error() << "[QuickHull::setInitialSimplex]"
                         << " not a full dimensional simplex" << std::endl;
@@ -510,6 +636,7 @@ namespace DGtal
     /// returns 'false' and the status is NotFullDimensional.
     bool computeInitialSimplex()
     {
+      if ( status() != Status::InputInitialized ) return false;
       myAffineSimplex = pickInitialSimplex();
       if ( myAffineSimplex->size() != dimension + 1 ) {
         myStatus = Status::NotFullDimensional;
@@ -547,6 +674,9 @@ namespace DGtal
         if ( debug_level >= 1 )
           trace.info() << "---- Iteration " << n++ << " #Q=" << Q.size() << std::endl;
       }
+      // processFacet returns false both for an empty queue and on error.
+      // Preserve a failure status instead of reporting a completed hull.
+      if ( status() != Status::SimplexCompleted ) return false;
       cleanFacets();
       if ( debug_level >= 2 ) {
         trace.info() << ".... #facets=" << facets.size()
@@ -854,6 +984,8 @@ namespace DGtal
     /// InvalidRidge, InvalidConvexHull, NotFullDimensional
     Status myStatus;
     std::optional<IndexRange> myAffineSimplex; ///< Maximal simplex in processed point indices.
+    Size myMinIncidenceFacets;
+    std::optional<AdjacencyStatistics> myAdjacencyStatistics;
 
     /// @}
     // --------------------- protected services --------------------------
@@ -1004,7 +1136,7 @@ namespace DGtal
       std::vector< Index > V;   // visible facets
       std::set< Index >    M;   // marked facets (are in E or were in E)
       std::queue< Index >  E;   // queue to extract visible facets
-      std::vector< Ridge > H;   // visible facets
+      std::vector< Ridge > H;   // horizon ridges
       E.push  ( F );
       M.insert( F );
       while ( ! E.empty() ) {
@@ -1024,6 +1156,12 @@ namespace DGtal
         trace.info() << "#Visible=" << V.size() << " #Horizon=" << H.size()
                   << " furthest_v=" << furthest_v << std::endl;
       }
+      // An exterior point of a valid full-dimensional hull has a nonempty horizon.
+      if ( H.empty() )
+        {
+          myStatus = Status::InvalidRidge;
+          return false;
+        }
       // Create new facets
       IndexRange new_facets;
       // For each ridge R in H
@@ -1046,10 +1184,35 @@ namespace DGtal
             facets[ H[i].first ].display( trace.error() );
             trace.error() << "- facet " << H[i].second << " ";
             facets[ H[i].second ].display( trace.error() );
+            myStatus = Status::InvalidRidge;
+            return false;
           }
+          // Try the prefix first. A valid supporting plane has the witness
+          // from the visible facet strictly below it.
+          const Index below = facets[ H[i].first ].below;
+          auto new_facet = makeFacet( base, below );
+          if ( aboveOrOn( new_facet, points[below] ) )
+            {
+              // The first d points can be dependent on a nonsimplicial ridge.
+              using RankPoint = PointVector<dimension, InternalScalar>;
+              const auto basis = AffineGeometry<RankPoint>::affineSubset( points, base );
+              if ( basis.size() != dimension )
+                {
+                  myStatus = Status::InvalidRidge;
+                  return false;
+                }
+              new_facet = makeFacet( basis, below );
+              if ( aboveOrOn( new_facet, points[below] ) )
+                {
+                  myStatus = Status::InvalidRidge;
+                  return false;
+                }
+            }
           Index nf = newFacet();
           new_facets.push_back( nf );
-          facets[ nf ] = makeFacet( base, facets[ H[i].first ].below );
+          facets[ nf ] = std::move( new_facet );
+          // Keep the full incidence list for ridge intersections, even when
+          // the plane was computed from a smaller independent subset.
           facets[ nf ].on_set = IndexRange { base.cbegin(), base.cend() };
           std::sort( facets[ nf ].on_set.begin(), facets[ nf ].on_set.end() );
           makeNeighbors( nf, H[ i ].second );
@@ -1057,7 +1220,7 @@ namespace DGtal
             trace.info() << "* New facet " << nf << " ";
             facets[ nf ].display( trace.info() );
           }
-          // Checks that the facet is not parallel to another in the Horizon
+          // Several horizon ridges can generate the same supporting plane.
           for ( Index k = 0; k < new_facets.size() - 1; k++ )
             if ( areFacetsParallel( new_facets[ k ], nf ) ) {
               if ( debug_level >= 1 ) {
@@ -1070,19 +1233,11 @@ namespace DGtal
               if ( debug_level >= 3 ) {
                 facets[ new_facets[ k ] ].display( trace.info() );
               }
+              // nf has been cleared and cannot be compared again.
+              break;
             }
         }
-      // For each new facet
-      for ( Index i = 0; i < new_facets.size(); i++ )
-        { // link the new facet to its neighbors
-          for ( Index j = i + 1; j < new_facets.size(); j++ )
-            {
-              const Index nfi = new_facets[ i ];
-              const Index nfj = new_facets[ j ];
-              if ( areFacetsNeighbor( nfi, nfj ) )
-                makeNeighbors( nfi, nfj );
-            }
-        }
+      connectNewFacets( new_facets, furthest_v );
       // Extracts all outside points from visible facets V
       IndexRange outside_pts;
       for ( auto&& vf : V ) {
@@ -1113,6 +1268,7 @@ namespace DGtal
         }
       }
       // Update processed points
+      assignment[ furthest_v ] = UNASSIGNED;
       processed_points.push_back( furthest_v );
       for ( auto v : outside_pts ) processed_points.push_back( v );
 
@@ -1274,25 +1430,150 @@ namespace DGtal
       return true;
     }
 
+    /// Connects the new facets in their original pair order.
+    /// All of them contain apex, so an adjacent pair must share another
+    /// d-2 point indices before the exact neighbor predicate can succeed.
+    void connectNewFacets( const IndexRange& fresh, Index apex )
+    {
+      const Size n = fresh.size();
+      if ( n < 2 ) return;
+      auto* statistics = myAdjacencyStatistics ? &*myAdjacencyStatistics : nullptr;
+      if ( statistics ) statistics->pairs += n * (n - 1) / 2;
+      const auto connect = [&]( Index i, Index j )
+        {
+          bool evaluatedRank = false;
+          if ( areFacetsNeighbor( fresh[i], fresh[j],
+                                  statistics ? &evaluatedRank : nullptr ) )
+            makeNeighbors( fresh[i], fresh[j] );
+          if ( statistics )
+            {
+              ++statistics->tested;
+              statistics->rankTests += evaluatedRank;
+            }
+        };
+
+      if constexpr ( dimension >= 4 && dimension - 2 <= std::numeric_limits<std::uint16_t>::max() )
+        {
+          // Keep the triangular count table bounded. Large horizons
+          // fall back to the geometric predicate.
+          constexpr Size maxFacets = 512;
+          if ( myMinIncidenceFacets != 0 && n >= myMinIncidenceFacets && n <= maxFacets )
+            {
+              // Group (point index, local facet index) by point.
+              std::vector<std::pair<Index, Index>> incidences;
+              for ( Index i = 0; i < n; ++i )
+                for ( Index point : facets[fresh[i]].on_set )
+                  if ( point != apex ) incidences.emplace_back( point, i );
+              std::sort( incidences.begin(), incidences.end() );
+              std::vector<std::uint16_t> counts( n * (n - 1) / 2, 0 );
+              std::vector<std::pair<Index, Index>> candidates;
+              for ( auto first = incidences.begin(); first != incidences.end(); )
+                {
+                  auto last = first + 1;
+                  while ( last != incidences.end() && last->first == first->first ) ++last;
+                  for ( auto a = first; a != last; ++a )
+                    for ( auto b = a + 1; b != last; ++b )
+                      {
+                        const auto i = a->second, j = b->second;
+                        const auto k = j * (j - 1) / 2 + i;
+                        auto& count = counts[k];
+                        if ( count < dimension - 2 && ++count == dimension - 2 )
+                          candidates.emplace_back( i, j );
+                      }
+                  first = last;
+                }
+              std::sort( candidates.begin(), candidates.end() );
+              for ( const auto& [i, j] : candidates ) connect( i, j );
+              return;
+            }
+        }
+      for ( Index i = 0; i < n; ++i )
+        for ( Index j = i + 1; j < n; ++j ) connect( i, j );
+    }
+
     /// Checks if two facets are neighbors by looking at the points on their boundary.
     ///
     /// @param if1 a valid facet index
     /// @param if2 a valid facet index
     ///
-    /// @return 'true' if the two facets have enough common points to be
-    /// direct neighbors.
-    bool areFacetsNeighbor( const Index if1, const Index if2 ) const
+    /// @return 'true' if the common points span a ridge of dimension d-2.
+    bool areFacetsNeighbor( const Index if1, const Index if2,
+                            bool* evaluatedRank = nullptr ) const
     {
+      if constexpr ( dimension >= 5 )
+        {
+          // A lower-dimensional face can contain d-1 or more points.
+          const auto common = pointsOnRidge( Ridge{ if1, if2 } );
+          if ( common.size() < dimension - 1 ) return false;
+          if ( evaluatedRank ) *evaluatedRank = true;
+          using RankPoint = PointVector<dimension, InternalScalar>;
+          return AffineGeometry<RankPoint>::affineSubset( points, common ).size()
+            == dimension - 1;
+        }
       const Facet& f1 = facets[ if1 ];
       const Facet& f2 = facets[ if2 ];
-      Index nb = 0;
-      for ( Index i1 = 0, i2 = 0; i1 < f1.on_set.size() && i2 < f2.on_set.size(); )
+      if constexpr ( dimension == 4 )
         {
-          if ( f1.on_set[ i1 ] == f2.on_set[ i2 ] )     { nb++; i1++; i2++; }
-          else if ( f1.on_set[ i1 ] < f2.on_set[ i2 ] ) i1++;
-          else                                          i2++;
+          // Two distinct supporting planes in 4D meet in at most a plane.
+          // Three non-collinear common points therefore certify a ridge.
+          // A nonzero pivot component suffices to test proportionality.
+          // Widen before subtracting and multiplying, including for large coordinates.
+#if defined(__SIZEOF_INT128__)
+          using FastWide = __int128_t;
+#else
+          using FastWide = boost::multiprecision::int128_t;
+#endif
+          using Wide = std::conditional_t<
+            std::is_integral_v<Scalar> && std::numeric_limits<Scalar>::digits <= 32,
+            FastWide, BigInteger>;
+          const Point* origin = nullptr;
+          std::array<Wide, 4> direction{};
+          Dimension pivot = dimension;
+          // Traverse the intersection directly, stopping at the first witness.
+          for ( Index i = 0, j = 0; i < f1.on_set.size() && j < f2.on_set.size(); )
+            {
+              const auto a = f1.on_set[i], b = f2.on_set[j];
+              if ( a < b ) { ++i; continue; }
+              if ( b < a ) { ++j; continue; }
+              ++i;
+              ++j;
+              const Point& point = points[a];
+              if ( origin == nullptr )
+                {
+                  origin = &point;
+                  continue;
+                }
+              if ( pivot == dimension )
+                {
+                  for ( Dimension k = 0; k < dimension; ++k )
+                    {
+                      direction[k] = Wide(point[k]) - Wide((*origin)[k]);
+                      if ( direction[k] != 0 ) pivot = k;
+                    }
+                  continue;
+                }
+
+              if ( evaluatedRank ) *evaluatedRank = true;
+              const Wide offset = Wide(point[pivot]) - Wide((*origin)[pivot]);
+              for ( Dimension k = 0; k < dimension; ++k )
+                if ( k != pivot &&
+                     direction[pivot] * ( Wide(point[k]) - Wide((*origin)[k]) )
+                     != direction[k] * offset )
+                  return true;
+            }
+          return false;
         }
-      return nb >= ( dimension - 1 );
+      else
+        {
+          Index nb = 0;
+          for ( Index i1 = 0, i2 = 0; i1 < f1.on_set.size() && i2 < f2.on_set.size(); )
+            {
+              if ( f1.on_set[ i1 ] == f2.on_set[ i2 ] )     { nb++; i1++; i2++; }
+              else if ( f1.on_set[ i1 ] < f2.on_set[ i2 ] ) i1++;
+              else                                          i2++;
+            }
+          return nb >= ( dimension - 1 );
+        }
     }
 
     /// Builds a facet from a base convex set of at least d different
@@ -1401,7 +1682,8 @@ namespace DGtal
       const Size          nb = points.size();
       using RankPoint = PointVector<dimension, InternalScalar>;
       if ( nb < dimension + 1 ) return AffineGeometry<RankPoint>::affineSubset( points );
-      IndexRange        best = pickIntegers( dimension + 1, nb );
+      std::mt19937_64 generator( std::rand() );
+      IndexRange        best = pickIntegers( dimension + 1, nb, generator );
       CombinatorialPlaneSimplex splx;
       for ( Index j = 0; j < dimension; ++j ) splx[ j ] = best[ j ];
       const auto     first_H = kernel.compute( points, splx, best.back() );
@@ -1419,7 +1701,7 @@ namespace DGtal
       const Size max_nbtries = 20;
       for ( Size i = 0; i < max_nbtries; i++ )
         {
-          IndexRange tmp = pickIntegers( dimension + 1, nb );
+          IndexRange tmp = pickIntegers( dimension + 1, nb, generator );
           for ( Index j = 0; j < dimension; ++j ) splx[ j ] = tmp[ j ];
           const auto        tmp_H = kernel.compute( points, splx, tmp.back() );
           const auto   tmp_volume = kernel.volume ( tmp_H, points[ tmp.back() ] );
@@ -1445,18 +1727,18 @@ namespace DGtal
     /// @return a vector of d distinct integers in `{0, 1, ..., n-1}` randomly chosen.
     /// @param[in] d the number of returned integers
     /// @param[in] n the range of possible integers `{0, 1, ..., n-1}`
-    static IndexRange pickIntegers( const Size d, const Size n )
+    /// @param[in,out] generator The random generator for unbiased draws.
+    static IndexRange pickIntegers( const Size d, const Size n, std::mt19937_64& generator )
     {
-      IndexRange result( d );
-      bool distinct = false;
-      while ( ! distinct )
+      // Floyd sampling selects exactly d distinct indices in d draws.
+      IndexRange result;
+      result.reserve( d );
+      for ( Index j = n - d; j < n; ++j )
         {
-          distinct = true;
-          for ( Index i = 0; i < d; i++ ) result[ i ] = rand() % n;
-          std::sort( result.begin(), result.end() );
-          for ( Index i = 1; distinct && i < d; i++ )
-            distinct = result[ i-1 ] != result[ i ];
+          const Index i = std::uniform_int_distribution<Index>( 0, j )( generator );
+          result.push_back( std::find( result.begin(), result.end(), i ) == result.end() ? i : j );
         }
+      std::sort( result.begin(), result.end() );
       return result;
     }
 

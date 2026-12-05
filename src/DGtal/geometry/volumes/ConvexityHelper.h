@@ -41,11 +41,13 @@
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/CInteger.h"
 #include "DGtal/kernel/SpaceND.h"
+#include "DGtal/kernel/UnorderedSetByBlock.h"
 #include "DGtal/geometry/tools/QuickHull.h"
 #include "DGtal/geometry/volumes/BoundedLatticePolytope.h"
 #include "DGtal/geometry/volumes/BoundedRationalPolytope.h"
@@ -250,6 +252,85 @@ namespace DGtal
     template <typename TSpace>
     static PointRange
     computeConvexHullVertices( const LatticeSetByIntervals<TSpace>& input_points );
+
+    /// Computes the 2D hull in a single coordinate slice, retaining the
+    /// original ambient coordinates. Returns vertices in counterclockwise
+    /// order in (x,y), beginning at the lexicographic minimum in that plane.
+    /// Empty inputs, singletons and segments produce zero, one and two points.
+    /// @param input_points The points in a single slice.
+    /// @param x,y The two varying coordinates.
+    /// @throws std::invalid_argument for invalid axes or distinct slices.
+    static PointRange computeConvexHull2D( const PointRange& input_points,
+                                           Dimension x = 0, Dimension y = 1 )
+      requires (dim >= 2);
+
+    /// Keeps the hull vertices of each coordinate slice. Coordinates other
+    /// than x and y form the slice key. The union of the returned points
+    /// generates the same ambient convex hull as the input.
+    /// @param input_points A point cloud, possibly with duplicates.
+    /// @param x,y Distinct valid axes spanning the slices.
+    static PointRange convexHullSliceCandidates( const PointRange& input_points,
+                                                 Dimension x = 0, Dimension y = 1 )
+      requires (dim >= 2);
+
+    /// Computes slice candidates from packed rows without enumerating their
+    /// points. One axis is the packing axis. By default the other is the
+    /// widest transverse axis (ties use the lowest axis index).
+    /// @tparam TSpace The interval set space, with the helper's point type.
+    /// @param input_points The packed point cloud.
+    template <typename TSpace>
+    static PointRange convexHullSliceCandidates( const LatticeSetByIntervals<TSpace>& input_points )
+      requires (dim >= 2);
+
+    /// Computes slice candidates from packed rows with an explicit second axis.
+    /// @tparam TSpace The interval set space, with the helper's point type.
+    /// @param input_points The packed point cloud.
+    /// @param transverse The slicing axis other than the packing axis.
+    template <typename TSpace>
+    static PointRange convexHullSliceCandidates( const LatticeSetByIntervals<TSpace>& input_points,
+                                                 Dimension transverse )
+      requires (dim >= 2);
+
+    /// Computes global hull vertices after planar slice reduction.
+    /// In dimension 2 the planar scan already gives the final vertices.
+    /// @param input_points A point cloud, possibly with duplicates.
+    /// @param x,y Distinct valid axes spanning the slices.
+    static PointRange computeConvexHullVerticesBySlices( const PointRange& input_points,
+                                                         Dimension x = 0, Dimension y = 1 )
+      requires (dim >= 2);
+
+    /// Computes global hull vertices from an interval set using the packing
+    /// axis and the widest transverse axis for the planar reduction.
+    /// @tparam TSpace The interval set space, with the helper's point type.
+    /// @param input_points The packed point cloud.
+    template <typename TSpace>
+    static PointRange computeConvexHullVerticesBySlices( const LatticeSetByIntervals<TSpace>& input_points )
+      requires (dim >= 2);
+
+    /// Reduces the input by scanning the extreme occupied bits of each
+    /// block and taking their hull within each coordinate slice.
+    /// @tparam TWord The word type of the standard DGtal::Splitter.
+    /// @tparam THash,TEqual,TAllocator The block map policies.
+    /// @param input_points A block set using the standard axial splitter.
+    /// @param transverse The other slicing axis. If absent, uses the widest
+    /// axis transverse to the word packing axis (axis 0).
+    /// @throws std::invalid_argument if the specified axis is invalid.
+    template <typename TWord, typename THash, typename TEqual, typename TAllocator>
+    static PointRange convexHullSliceCandidates(
+      const UnorderedSetByBlock<Point, Splitter<Point, TWord>, THash, TEqual, TAllocator>& input_points,
+      std::optional<Dimension> transverse = std::nullopt )
+      requires (dim >= 2);
+
+    /// Computes the global hull vertices from an axial block set.
+    /// @tparam TWord The word type of the standard DGtal::Splitter.
+    /// @tparam THash,TEqual,TAllocator The block map policies.
+    /// @param input_points A block set using the standard axial splitter.
+    /// @param transverse The other slicing axis, or no value for automatic selection.
+    template <typename TWord, typename THash, typename TEqual, typename TAllocator>
+    static PointRange computeConvexHullVerticesBySlices(
+      const UnorderedSetByBlock<Point, Splitter<Point, TWord>, THash, TEqual, TAllocator>& input_points,
+      std::optional<Dimension> transverse = std::nullopt )
+      requires (dim >= 2);
 
     /// Computes a surface mesh representation of the boundary of the
     /// convex hull of the given lattice points.
