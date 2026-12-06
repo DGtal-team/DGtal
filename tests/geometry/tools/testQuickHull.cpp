@@ -748,3 +748,51 @@ TEST_CASE( "Four-dimensional facet adjacency finds a non-collinear witness",
   hull.facets[1].on_set.push_back( 4 );
   CHECK( hull.areFacetsNeighbor( 0, 1 ) );
 }
+
+TEST_CASE( "Cone planes widen products before primitive reduction", "[quickhull][cone]" )
+{
+  using Kernel = ConvexHullIntegralKernel<2, int64_t, int64_t>;
+  using Point = Kernel::CoordinatePoint;
+  Kernel kernel;
+  const int64_t k = 4000000000LL;
+  const std::vector<Point> points{{k,k},{k,k-1},{k-1,k},{k-1,k-1}};
+  const auto f = kernel.compute(points, {0,1}, 3);
+  const auto g = kernel.compute(points, {0,2}, 3);
+  // x <= k and y <= k. Both intercept products exceed signed 64 bits.
+  const auto h = kernel.coneHalfSpace(f,g,k,-k);
+  CHECK( h.internalNormal() == Point(1,1) );
+  CHECK( h.internalIntercept() == 2*k );
+  CHECK( kernel.equal(kernel.coneHalfSpace(f,g,0,-1),f) );
+  // Moving the apex one unit destroys the common factor.
+  CHECK_THROWS_AS( kernel.coneHalfSpace(f,g,k,1-k), std::overflow_error );
+}
+
+TEST_CASE( "Tangent cube faces extend once across consecutive batches", "[quickhull][cone]" )
+{
+  using Hull = QuickHull<ConvexHullIntegralKernel<3,int,int64_t>>;
+  using Points = std::vector<Hull::Point>;
+  Hull hull;
+  REQUIRE( hull.setInput(Points{{0,0,0},{1,0,0},{0,1,0},{0,0,1}},false) );
+  REQUIRE( hull.computeConvexHull() );
+  REQUIRE( hull.addPoints(Points{{1,1,0},{1,0,1},{0,1,1},{1,1,1}}) );
+  REQUIRE( hull.check() );
+  CHECK( hull.nbFacets() == 6 );
+  REQUIRE( hull.addPoints(Points{{2,0,0},{2,1,0},{2,0,1},{2,1,1}}) );
+  REQUIRE( hull.check() );
+  CHECK( hull.nbFacets() == 6 );
+  for (const auto& facet : hull.facets) CHECK( facet.neighbors.size() == 4 );
+}
+
+TEST_CASE( "Cone construction also supports lifted and arbitrary precision kernels", "[quickhull][cone]" )
+{
+  const std::vector<PointVector<2,int>> points = {{0,0},{2,0},{0,2},{2,2},{1,1},{3,1}};
+  auto verify = [&](auto kernel) {
+    QuickHull<decltype(kernel)> hull(kernel);
+    REQUIRE(hull.setInput(points));
+    REQUIRE(hull.computeConvexHull());
+    REQUIRE(hull.check());
+  };
+  verify(DelaunayIntegralKernel<2,int,std::int64_t>());
+  verify(DelaunayRationalKernel<2,std::int64_t,std::int64_t>(1.0));
+  verify(ConvexHullIntegralKernel<2,int,DGtal::BigInteger>());
+}

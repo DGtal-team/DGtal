@@ -305,6 +305,44 @@ computeDegeneratedConvexHullVertices
 
 //-----------------------------------------------------------------------------
 template < int dim, typename TInteger, typename TInternalInteger >
+typename DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::LatticePolytope
+DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::
+planarPolytope( const PointRange& cycle ) requires (dim == 2)
+{
+  if ( cycle.empty() ) return LatticePolytope();
+  using Exact = boost::multiprecision::cpp_int;
+  using Domain = typename LatticePolytope::Domain;
+  const auto coefficient = []( const Exact& value ) -> Integer {
+    if constexpr ( std::numeric_limits<Integer>::is_bounded )
+      if ( value < std::numeric_limits<Integer>::lowest()
+           || value > std::numeric_limits<Integer>::max() )
+        throw std::overflow_error( "Planar hull constraint exceeds the polytope integer range" );
+    return static_cast<Integer>( value );
+  };
+  Point low = cycle.front(), high = low;
+  std::vector<typename LatticePolytope::HalfSpace> planes;
+  planes.reserve( cycle.size() );
+  // A segment contributes both orientations of its supporting line.
+  // The box alone describes a singleton and supplies all axial constraints.
+  Point previous = cycle.back();
+  for ( const auto& point : cycle )
+    {
+      low = low.inf( point );
+      high = high.sup( point );
+      Exact nx = Exact(point[1]) - previous[1];
+      Exact ny = Exact(previous[0]) - point[0];
+      previous = point;
+      if ( nx == 0 || ny == 0 ) continue;
+      const Exact divisor = boost::multiprecision::gcd( nx, ny );
+      nx /= divisor;
+      ny /= divisor;
+      const Vector normal( coefficient(nx), coefficient(ny) );
+      planes.emplace_back( normal, coefficient(nx * point[0] + ny * point[1]) );
+    }
+  return LatticePolytope( Domain(low, high), planes.begin(), planes.end(), true, false );
+}
+
+template < int dim, typename TInteger, typename TInternalInteger >
 typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::LatticePolytope
 DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::
 computeLatticePolytope
@@ -312,12 +350,25 @@ computeLatticePolytope
   bool remove_duplicates,
   bool make_minkowski_summable )
 {
+  if ( input_points.empty() ) return LatticePolytope();
+  if constexpr ( dim == 2 )
+    return planarPolytope( computeConvexHullVertices(input_points, remove_duplicates) );
+  if constexpr ( dim == 3 )
+    if ( auto candidates = detail::LatticeConvexHullBySlices<Point>::spatial(input_points) )
+      return directPolytope( *candidates, false, make_minkowski_summable );
+  return directPolytope( input_points, remove_duplicates, make_minkowski_summable );
+}
+
+template < int dim, typename TInteger, typename TInternalInteger >
+typename DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::LatticePolytope
+DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::
+directPolytope( const PointRange& input_points, bool remove_duplicates, bool make_minkowski_summable )
+{
   typedef typename LatticePolytope::Domain     Domain;
   typedef typename LatticePolytope::HalfSpace  PolytopeHalfSpace;
   typedef QuickHull< LatticeConvexHullKernel > ConvexHull;
   typedef typename ConvexHull::HalfSpace       ConvexHullHalfSpace;
   typedef typename ConvexHull::Ridge           Ridge;
-  if ( input_points.empty() ) return LatticePolytope();
   const auto warnIfNotSummable = [make_minkowski_summable]( const LatticePolytope& polytope )
     {
       if ( make_minkowski_summable && ! polytope.canBeSummed() )
@@ -437,6 +488,19 @@ computeConvexHullVertices
 ( const PointRange& input_points,
   bool remove_duplicates )
 {
+  if constexpr ( dim == 2 )
+    return detail::LatticeConvexHullBySlices<Point>::planar( input_points );
+  if constexpr ( dim == 3 )
+    if ( auto candidates = detail::LatticeConvexHullBySlices<Point>::spatial(input_points) )
+      return directVertices( *candidates, false );
+  return directVertices( input_points, remove_duplicates );
+}
+
+template < int dim, typename TInteger, typename TInternalInteger >
+typename DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::PointRange
+DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::
+directVertices( const PointRange& input_points, bool remove_duplicates )
+{
   typedef QuickHull< LatticeConvexHullKernel > ConvexHull;
   PointRange positions;
   ConvexHull hull;
@@ -454,7 +518,8 @@ computeConvexHullVertices
           // original input order in the fallback by translating them back.
           IndexRange originalSimplex;
           originalSimplex.reserve( simplex->size() );
-          for ( const auto i : *simplex ) originalSimplex.push_back( hull.comp2input[i] );
+          for ( const auto i : *simplex )
+            originalSimplex.push_back( hull.comp2input[i] );
           ok = reducedHull.compute( input_points, originalSimplex );
         }
       else
@@ -474,6 +539,14 @@ DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::
 computeLatticePolytope( const LatticeSetByIntervals<TSpace>& input_points,
                         bool make_minkowski_summable )
 {
+  if constexpr ( dim == 2 )
+    return planarPolytope( computeConvexHullVertices(input_points) );
+  if constexpr ( dim == 3 )
+    {
+      using Slices = detail::LatticeConvexHullBySlices<Point>;
+      return directPolytope( Slices::spatialExtrema(input_points.extremaAlongAxis(), input_points.axis()),
+                             false, make_minkowski_summable );
+    }
   // Every point on a line is between its extrema, even across gaps.
   // Distinct lines have distinct extrema, so no deduplication is needed.
   return computeLatticePolytope( input_points.extremaAlongAxis(), false,
@@ -487,6 +560,24 @@ typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::PointRange
 DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::
 computeConvexHullVertices( const LatticeSetByIntervals<TSpace>& input_points )
 {
+  if constexpr ( dim == 2 )
+    {
+      auto cycle = computeConvexHullVerticesBySlices( input_points );
+      // The interval scan uses (transverse, packing) coordinates.
+      // Restore the same ambient cycle as the point-range overload.
+      if ( input_points.axis() == 0 )
+        {
+          std::reverse( cycle.begin(), cycle.end() );
+          std::rotate( cycle.begin(), std::min_element(cycle.begin(), cycle.end()), cycle.end() );
+        }
+      return cycle;
+    }
+  if constexpr ( dim == 3 )
+    {
+      using Slices = detail::LatticeConvexHullBySlices<Point>;
+      return directVertices( Slices::spatialExtrema(input_points.extremaAlongAxis(), input_points.axis()),
+                             false );
+    }
   return computeConvexHullVertices( input_points.extremaAlongAxis(), false );
 }
 
@@ -507,7 +598,10 @@ DGtal::ConvexityHelper< dim, TInteger, TInternalInteger >::
 convexHullSliceCandidates( const PointRange& input_points, Dimension x, Dimension y )
   requires (dim >= 2)
 {
-  return detail::LatticeConvexHullBySlices<Point>::reduce( input_points, x, y );
+  using Slices = detail::LatticeConvexHullBySlices<Point>;
+  if constexpr ( dim == 3 )
+    return std::move( *Slices::spatial(input_points, std::array<Dimension,2>{x,y}) );
+  return Slices::reduce( input_points, x, y );
 }
 
 //-----------------------------------------------------------------------------
@@ -548,7 +642,7 @@ computeConvexHullVerticesBySlices( const PointRange& input_points, Dimension x, 
 {
   auto candidates = convexHullSliceCandidates( input_points, x, y );
   if constexpr ( dim == 2 ) return candidates;
-  else return computeConvexHullVertices( candidates, false );
+  else return directVertices( candidates, false );
 }
 
 //-----------------------------------------------------------------------------
@@ -561,7 +655,7 @@ computeConvexHullVerticesBySlices( const LatticeSetByIntervals<TSpace>& input_po
 {
   auto candidates = convexHullSliceCandidates( input_points );
   if constexpr ( dim == 2 ) return candidates;
-  else return computeConvexHullVertices( candidates, false );
+  else return directVertices( candidates, false );
 }
 
 //-----------------------------------------------------------------------------
@@ -595,10 +689,57 @@ computeConvexHullVerticesBySlices(
 {
   auto candidates = convexHullSliceCandidates( input_points, transverse );
   if constexpr ( dim == 2 ) return candidates;
-  else return computeConvexHullVertices( candidates, false );
+  else return directVertices( candidates, false );
 }
 
 //-----------------------------------------------------------------------------
+template < int dim, typename TInteger, typename TInternalInteger >
+bool DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::computeConvexHullFacets(
+  PointRange& vertices, std::vector<IndexRange>& faces,
+  const PointRange& input_points, bool remove_duplicates,
+  std::vector<IndexRange>* neighbors )
+{
+  vertices.clear();
+  faces.clear();
+  if ( neighbors ) neighbors->clear();
+  if constexpr (dim == 2)
+    {
+      auto cycle = computeConvexHullVertices(input_points, remove_duplicates);
+      const Size n = cycle.size();
+      if ( n < 3 ) return false;
+      vertices.swap(cycle);
+      faces.reserve(n);
+      if ( neighbors ) neighbors->reserve(n);
+      for ( Index i = 0; i < n; ++i )
+        {
+          faces.push_back({i,(i+1)%n});
+          if ( neighbors ) neighbors->push_back({(i+n-1)%n,(i+1)%n});
+        }
+      return true;
+    }
+  using Hull = QuickHull<LatticeConvexHullKernel>;
+  Hull hull;
+  const auto build = [&](const PointRange& points, bool deduplicate) {
+    return hull.setInput(points, deduplicate)
+      && hull.computeConvexHull(Hull::Status::VerticesCompleted);
+  };
+  if constexpr (dim == 3)
+    {
+      auto reduced = detail::LatticeConvexHullBySlices<Point>::spatial(input_points);
+      if ( !(reduced ? build(*reduced,false) : build(input_points,remove_duplicates)) )
+        return false;
+    }
+  else if ( !build(input_points,remove_duplicates) ) return false;
+  hull.getVertexPositions(vertices);
+  hull.getFacetVertices(faces);
+  if ( neighbors )
+    {
+      neighbors->reserve(faces.size());
+      for ( const auto& facet : hull.facets ) neighbors->push_back(facet.neighbors);
+    }
+  return true;
+}
+
 template < int dim, typename TInteger, typename TInternalInteger >
 template < typename TSurfaceMesh >
 bool
@@ -607,25 +748,15 @@ DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::computeConvexHullBound
   const PointRange& input_points,
   bool remove_duplicates )
 {
-  typedef TSurfaceMesh                         SurfaceMesh;
-  typedef QuickHull< LatticeConvexHullKernel > ConvexHull;
-  ConvexHull hull;
-  hull.setInput( input_points, remove_duplicates );
-  bool ok = hull.computeConvexHull( ConvexHull::Status::VerticesCompleted );
-  std::cout << "[ConvexityHelper::computeConvexHullBoundary(SurfMesh)] status=" << (int) hull.status() << "\n";
-  if ( !ok ) return false;
-  std::vector< RealPoint > positions;
-  hull.getVertexPositions( positions );
-  std::vector< IndexRange > faces;
-  hull.getFacetVertices( faces );
-  for ( auto p : positions ) std::cout << " " << p;
-  for ( auto f : faces ) {
-    std::cout << " (";
-    for ( auto i : f ) std::cout << " " << i;
-    std::cout << " )";
-  }
-  std::cout << "\n";
-  mesh = SurfaceMesh( positions.cbegin(), positions.cend(),
+  using SurfaceMesh = TSurfaceMesh;
+  PointRange positions;
+  std::vector<IndexRange> faces;
+  if ( !computeConvexHullFacets(positions,faces,input_points,remove_duplicates) )
+    return false;
+  std::vector<RealPoint> real;
+  real.reserve(positions.size());
+  for ( const auto& p : positions ) real.emplace_back(p);
+  mesh = SurfaceMesh( real.cbegin(), real.cend(),
                       faces.cbegin(), faces.cend() );
   return true;
 }
@@ -638,23 +769,10 @@ DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::computeConvexHullBound
   const PointRange& input_points,
   bool remove_duplicates )
 {
-  typedef QuickHull< LatticeConvexHullKernel > ConvexHull;
-  ConvexHull hull;
-  hull.setInput( input_points, remove_duplicates );
-  bool ok = hull.computeConvexHull( ConvexHull::Status::VerticesCompleted );
-  std::cout << "[ConvexityHelper::computeConvexHullBoundary(PolySurf)] status=" << (int) hull.status() << "\n";
-  if ( !ok ) return false;
   PointRange positions;
-  hull.getVertexPositions( positions );
-  std::vector< IndexRange > faces;
-  hull.getFacetVertices( faces );
-  for ( auto p : positions ) std::cout << " " << p;
-  for ( auto f : faces ) {
-    std::cout << " (";
-    for ( auto i : f ) std::cout << " " << i;
-    std::cout << " )";
-  }
-  std::cout << "\n";
+  std::vector<IndexRange> faces;
+  if ( !computeConvexHullFacets(positions,faces,input_points,remove_duplicates) )
+    return false;
   // build polygonal surface
   polysurf.clear();
   for ( auto p : positions ) polysurf.addVertex( p );
@@ -670,17 +788,15 @@ DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::computeConvexHullCellC
   const PointRange& input_points,
   bool remove_duplicates )
 {
-  typedef QuickHull< LatticeConvexHullKernel > ConvexHull;
   typedef typename ConvexCellComplex< Point >::FaceRange FaceRange;
-  ConvexHull hull;
-  hull.setInput( input_points, remove_duplicates );
-  bool ok = hull.computeConvexHull( ConvexHull::Status::VerticesCompleted );
   cell_complex.clear();
-  if ( ! ok ) return false;
-  // Build complex, only 1 finite cell and as many faces as convex hull facets.
-  // Taking care of faces for each cell (here one cell borders all faces).
-  std::vector< IndexRange > faces;
-  hull.getFacetVertices( faces );
+  std::vector<IndexRange> faces;
+  if ( !computeConvexHullFacets(cell_complex.vertex_position,faces,input_points,remove_duplicates) )
+    return false;
+  // The planar scan runs counterclockwise. QuickHull orients each
+  // edge so its left normal points outward in the cell complex.
+  if constexpr (dim == 2)
+    for ( auto& edge : faces ) std::swap(edge[0],edge[1]);
   FaceRange all_faces;
   for ( Index i = 0; i < faces.size(); i++ )
     all_faces.push_back( { i, true } );
@@ -696,8 +812,7 @@ DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::computeConvexHullCellC
     }
   // Taking care of vertices (in consistent order) of every face
   cell_complex.true_face_vertices.swap( faces );
-  // Taking care of vertex positions
-  hull.getVertexPositions( cell_complex.vertex_position );
+
   return true;
 }
 

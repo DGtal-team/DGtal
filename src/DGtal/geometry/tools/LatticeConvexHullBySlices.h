@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <iterator>
 #include <stdexcept>
 #include <type_traits>
@@ -44,7 +45,8 @@ namespace DGtal::detail
    * in the convex hull of its own slice, so collecting the slice vertices
    * preserves the convex hull of the entire cloud.
    *
-   * A lexicographic sort groups slices and orders points within them.
+   * A bounded 3D grid can enumerate line extrema in slice order directly.
+   * Otherwise a lexicographic sort groups slices and orders points within them.
    * For fixed-width signed coordinates, stable radix passes start with
    * the least significant key. Andrew's lower and upper chains then
    * take linear time in the number of sorted points.
@@ -151,7 +153,197 @@ namespace DGtal::detail
       return result;
     }
 
+    /// Select a final QuickHull input from ordered interval endpoints.
+    /// @param[in] ends Distinct line extrema in transverse lexicographic order.
+    /// @param[in] packing Axis along which the intervals are stored.
+    /// @return The endpoints or their slice vertices, with the same convex hull.
+    /// The line reduction is already available. Stable grouping on the
+    /// frozen axis preserves the order within each slice, including ties.
+    static PointRange spatialExtrema( PointRange ends, Dimension packing )
+      requires (dimension == 3)
+    {
+      if ( ends.size() < 64 ) return ends;
+      const Dimension x = widestTransverseAxis(ends, packing);
+      const Dimension z = 3 - x - packing;
+      Point low = ends.front(), high = low;
+      for ( const auto& p : ends )
+        {
+          low = low.inf(p);
+          high = high.sup(p);
+        }
+      const Exact lines = (Exact(high[x]) - low[x] + 1) * (Exact(high[z]) - low[z] + 1);
+      if ( lines > Exact(50) * ends.size() ) return ends;
+      return reduce( std::move(ends), x, packing, true );
+    }
+
+    /// Selects a reduction for a 3D cloud, optionally fixing the slice axes.
+    /// @param[in] points Input lattice points, possibly repeated.
+    /// @param[in] axes Ordered in-plane axes (x,y). When supplied, always
+    /// compute these slices and preserve the ordering of reduce().
+    /// @return Distinct slice vertices, or nullopt to pass the original
+    /// range directly to QuickHull without copying it.
+    ///
+    /// By default y is the longest axis and z the shortest remaining axis.
+    /// This minimizes the number S of possible lines indexed by (z,x).
+    /// Ties favor xy slices on isotropic inputs. The thresholds are empirical.
+    /// Automatic calls skip slicing below 64 points or above 50*n lines.
+    /// At most min(n,2^20) lines are indexed directly for fixed-width signed
+    /// coordinates. Remaining slice calls use the general ordered scan.
+    /// Exact span arithmetic prevents overflow even across the full signed range.
+    static std::optional<PointRange> spatial(
+      const PointRange& points,
+      std::optional<std::array<Dimension,2>> axes = std::nullopt )
+      requires (dimension == 3)
+    {
+      if ( axes ) checkAxes( (*axes)[0], (*axes)[1] );
+      if ( points.empty() ) return PointRange{};
+      if ( !axes && points.size() < 64 ) return std::nullopt;
+      Point low = points.front(), high = low;
+      for ( const auto& p : points )
+        {
+          low = low.inf(p);
+          high = high.sup(p);
+        }
+      std::array<Exact,3> width;
+      for ( Dimension k = 0; k < 3; ++k )
+        width[k] = Exact(high[k]) - low[k] + 1;
+      std::array<Dimension,3> order{2,0,1};
+      std::stable_sort( order.begin(), order.end(),
+                        [&]( Dimension a, Dimension b ) { return width[a] < width[b]; } );
+      const Dimension x = axes ? (*axes)[0] : order[1];
+      const Dimension y = axes ? (*axes)[1] : order[2];
+      const Dimension z = 3 - x - y;
+      const Exact lines = width[z] * width[x];
+      if ( !axes && lines > Exact(50) * points.size() ) return std::nullopt;
+      if constexpr ( std::is_integral_v<Integer> && std::is_signed_v<Integer>
+                     && sizeof(Integer) <= 8 )
+        if ( lines <= points.size() && lines <= (1u << 20) )
+          return gridSlices( points, low, x, y, z, width[x].template convert_to<std::size_t>(),
+                             lines.template convert_to<std::size_t>() );
+      return reduce( points, x, y );
+    }
+
+    /// Select a planar algorithm for an unordered integer cloud.
+    /// A short transverse span permits direct indexing of line extrema.
+    /// Each discarded point lies between two retained points on its line.
+    /// Restore the canonical counterclockwise cycle after exchanging axes.
+    /// @param[in] points Planar lattice points in arbitrary order, possibly
+    /// empty, repeated or collinear. The input is preserved.
+    /// @return Distinct extreme points in counterclockwise order, starting
+    /// at the lexicographic minimum, without repeating the first vertex.
+    /// Empty input yields an empty range. A singleton yields its only point.
+    /// A segment yields its two endpoints in lexicographic order.
+    static PointRange planar( const PointRange& points ) requires (dimension == 2)
+    {
+      if ( points.size() < 3 ) return reduce( points, 0, 1 );
+      if constexpr ( std::is_integral_v<Integer> && std::is_signed_v<Integer>
+                     && sizeof(Integer) <= 8 )
+        {
+          Point lo = points.front(), hi = lo;
+          for ( const auto& p : points )
+            for ( Dimension k = 0; k < 2; ++k )
+              {
+                lo[k] = std::min( lo[k], p[k] );
+                hi[k] = std::max( hi[k], p[k] );
+              }
+          const auto span = [&]( Dimension k ) {
+            return std::uint64_t(hi[k]) - std::uint64_t(lo[k]);
+          };
+          const Dimension x = span(1) < span(0) ? 1 : 0;
+          const Dimension y = 1 - x;
+          // Compare before adding one, including at full 64-bit span.
+          if ( span(x) < points.size() && span(x) < (1u << 20) )
+            {
+              struct Line {
+                Integer low = std::numeric_limits<Integer>::max();
+                Integer high = std::numeric_limits<Integer>::lowest();
+              };
+              std::vector<Line> lines( span(x) + 1 );
+              for ( const auto& p : points )
+                {
+                  auto& line = lines[std::uint64_t(p[x]) - std::uint64_t(lo[x])];
+                  line.low = std::min( line.low, p[y] );
+                  line.high = std::max( line.high, p[y] );
+                }
+              PointRange extrema;
+              extrema.reserve( std::min( points.size(), 2 * lines.size() ) );
+              for ( std::size_t i = 0; i < lines.size(); ++i )
+                {
+                  const auto& line = lines[i];
+                  if ( line.low > line.high ) continue;
+                  Point p;
+                  p[x] = Integer( std::int64_t(lo[x]) + std::int64_t(i) );
+                  p[y] = line.low;
+                  extrema.push_back( p );
+                  if ( line.low != line.high )
+                    {
+                      p[y] = line.high;
+                      extrema.push_back( p );
+                    }
+                }
+              auto hull = reduce( std::move(extrema), x, y, true );
+              if ( x == 1 )
+                {
+                  std::reverse( hull.begin(), hull.end() );
+                  std::rotate( hull.begin(), std::min_element(hull.begin(), hull.end()), hull.end() );
+                }
+              return hull;
+            }
+        }
+      // For short sparse inputs, comparison sorting avoids radix histograms.
+      if ( points.size() <= 64 && !std::is_sorted(points.begin(), points.end()) )
+        {
+          auto sorted = points;
+          std::sort( sorted.begin(), sorted.end() );
+          return reduce( std::move(sorted), 0, 1 );
+        }
+      return reduce( points, 0, 1 );
+    }
+
   private:
+    /// Reduce each y-line to its endpoints, including lines with gaps.
+    /// Every omitted point is a convex combination within the same slice.
+    /// Traversing the grid in (z,x) order supplies distinct sorted endpoints
+    /// to Andrew's scan. Time is O(n + count), auxiliary space O(count).
+    /// The caller bounds count before any conversion to machine indices.
+    static PointRange gridSlices( const PointRange& points, const Point& low,
+                                  Dimension x, Dimension y, Dimension z,
+                                  std::size_t width, std::size_t count )
+      requires (dimension == 3)
+    {
+      struct Line {
+        Integer first = std::numeric_limits<Integer>::max();
+        Integer last = std::numeric_limits<Integer>::lowest();
+      };
+      std::vector<Line> grid(count);
+      for ( const auto& p : points )
+        {
+          const auto row = std::uint64_t(p[z]) - std::uint64_t(low[z]);
+          const auto col = std::uint64_t(p[x]) - std::uint64_t(low[x]);
+          auto& line = grid[row * width + col];
+          line.first = std::min(line.first, p[y]);
+          line.last = std::max(line.last, p[y]);
+        }
+      PointRange ends;
+      ends.reserve( std::min(points.size(), 2 * count) );
+      for ( std::size_t i = 0; i < count; ++i )
+        {
+          const auto& line = grid[i];
+          if ( line.first > line.last ) continue;
+          Point p;
+          p[z] = Integer(std::int64_t(low[z]) + std::int64_t(i / width));
+          p[x] = Integer(std::int64_t(low[x]) + std::int64_t(i % width));
+          p[y] = line.first;
+          ends.push_back(p);
+          if ( line.first != line.last )
+            {
+              p[y] = line.last;
+              ends.push_back(p);
+            }
+        }
+      return reduce( std::move(ends), x, y, true );
+    }
+
     /// Sorts by the given coordinate order. When radix sorting packed
     /// rows, only the leading keys are needed. Stable passes preserve
     /// the preexisting order of the trailing coordinates within each group.

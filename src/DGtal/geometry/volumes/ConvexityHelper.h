@@ -198,6 +198,14 @@ namespace DGtal
 
     /// Computes the closed convex hull as a bounded lattice polytope
     /// in ambient coordinates, including hulls of reduced affine dimension.
+    /// In 2D the same selection as computeConvexHullVertices supplies the
+    /// ordered boundary. Its edge constraints and bounding box suffice for
+    /// axis-aligned Minkowski sums, even when these sums were not requested.
+    /// In 3D the bounding box selects direct QuickHull, sorted slices or
+    /// a grid of line extrema followed by slice scans and QuickHull.
+    /// See @ref dgtal_quickhull_selection for the selection rules.
+    /// @throws std::overflow_error if a primitive planar constraint does not
+    /// fit the polytope integer type.
     ///
     /// @param[in] input_points the range of input lattice points.
     /// @param[in] remove_duplicates set to true if the input has duplicates.
@@ -227,17 +235,16 @@ namespace DGtal
     computeLatticePolytope( const LatticeSetByIntervals<TSpace>& input_points,
                             bool make_minkowski_summable = false );
 
-    /// Computes and returns the vertices of the tightiest lattice
-    /// polytope enclosing all the given input lattice points.
-    ///
-    /// @param[in] input_points the range of input lattice points.
-    ///
-    /// @param[in] remove_duplicates should be set to 'true' if the
-    /// input data has duplicates.
-    ///
-    /// @return the vertices of the tightiest bounded lattice polytope
-    /// including the given range of points, including hulls of reduced
-    /// affine dimension. Returns an empty range on empty input or failure.
+    /// Returns the distinct hull vertices, including lower-dimensional cases.
+    /// In 2D Andrew's scan follows line reduction or lexicographic sorting.
+    /// The cycle starts at the lexicographic minimum and runs counterclockwise.
+    /// In 3D the bounding box selects direct QuickHull, sorted slices or
+    /// a grid of line extrema followed by slice scans and QuickHull.
+    /// See @ref dgtal_quickhull_selection for the selection rules.
+    /// @param input_points Input lattice points.
+    /// @param remove_duplicates Enable deduplication for QuickHull in higher
+    /// dimensions. The planar scan always handles duplicates.
+    /// @return Hull vertices, or an empty range on empty input or failure.
     static
     PointRange
     computeConvexHullVertices( const PointRange& input_points,
@@ -331,6 +338,23 @@ namespace DGtal
       const UnorderedSetByBlock<Point, Splitter<Point, TWord>, THash, TEqual, TAllocator>& input_points,
       std::optional<Dimension> transverse = std::nullopt )
       requires (dim >= 2);
+
+    /// Extract the indexed boundary of a full-dimensional lattice hull.
+    /// In 2D consecutive extreme vertices define oriented edges. In 3D
+    /// automatic slice selection may reduce the input before QuickHull.
+    /// In higher dimensions QuickHull processes the original input.
+    /// @param[out] vertices Positions of extreme points.
+    /// @param[out] faces Vertex indices per geometric facet (cyclic in 3D).
+    /// @param[in] input_points Lattice points, distinct if deduplication is off.
+    /// @param[in] remove_duplicates Permit duplicate input points.
+    /// @param[out] neighbors Optional facet indices across ridges, in no
+    /// particular order. Entry i corresponds to faces[i].
+    /// @return True on success. Outputs are empty on failure, including
+    /// lower affine rank. Output ranges must be distinct from the input.
+    static bool computeConvexHullFacets(
+      PointRange& vertices, std::vector<IndexRange>& faces,
+      const PointRange& input_points, bool remove_duplicates = true,
+      std::vector<IndexRange>* neighbors = nullptr );
 
     /// Computes a surface mesh representation of the boundary of the
     /// convex hull of the given lattice points.
@@ -758,6 +782,15 @@ namespace DGtal
     /// @}
 
   private:
+    /// Final hull stages. Explicit slice calls also use these to avoid
+    /// selecting a second reduction on the already reduced candidates.
+    static PointRange directVertices( const PointRange&, bool );
+    static LatticePolytope directPolytope( const PointRange&, bool, bool );
+
+    /// @param[in] cycle Distinct planar hull vertices in counterclockwise order.
+    /// @return Closed intersection of the bounding box and edge half-planes.
+    static LatticePolytope planarPolytope( const PointRange& cycle ) requires (dim == 2);
+
     /// Builds the ambient representation for a reduced-rank hull,
     /// preserving the specialized summable segment representations.
     /// @param[in] input_points the input lattice points.

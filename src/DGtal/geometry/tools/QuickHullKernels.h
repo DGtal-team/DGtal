@@ -40,6 +40,10 @@
 
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
+#include <limits>
+#include <stdexcept>
+#include <type_traits>
+#include <boost/multiprecision/cpp_int.hpp>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -211,6 +215,7 @@ namespace DGtal
     /// Converter to inner internal integers or lattice points / vector
     typedef IntegerConverter< dim, InternalInteger >   Inner;
 
+    /// Oriented constraint N dot X <= c in the computational space.
     class HalfSpace {
       friend struct ConvexHullCommonKernel< dim, CoordinateInteger, InternalInteger >;
       InternalVector N; ///< the normal vector
@@ -225,6 +230,70 @@ namespace DGtal
 
     /// Default constructor.
     ConvexHullCommonKernel() = default;
+
+    /** Builds the supporting half-space of a cone over a horizon ridge.
+     * @param[in] f Incident visible or tangent half-space.
+     * @param[in] g Incident retained half-space.
+     * @param[in] hf Signed height of the apex in f.
+     * @param[in] hg Signed height of the apex in g.
+     * @pre The heights are exact, hf >= 0 and hg < 0.
+     * @return The outward oriented half-space through the apex and ridge.
+     * A tangent facet keeps its equation. Otherwise the positive combination
+     * \f$h_f g-h_g f\f$ vanishes on both and is divided by its positive gcd.
+     * @throws std::overflow_error if a reduced coefficient is unrepresentable.
+     * @note Widening protects the combination. As elsewhere in the kernel,
+     * the caller must select an internal type sufficient for height tests.
+     * @see moduleQuickHullDeveloper
+     */
+    HalfSpace coneHalfSpace( const HalfSpace& f, const HalfSpace& g,
+                             const InternalScalar& hf, const InternalScalar& hg ) const
+    {
+      ASSERT( hf >= 0 && hg < 0 );
+      if ( hf == 0 ) return f;
+      // The difference of two products of signed 64-bit values fits in
+      // signed 128 bits, including its absolute value. Keep unbounded
+      // kernel types native, e.g. GMP integers.
+      using Exact = std::conditional_t<std::numeric_limits<InternalScalar>::is_bounded,
+                                        boost::multiprecision::cpp_int, InternalScalar>;
+#if defined(__SIZEOF_INT128__)
+      using Wide = std::conditional_t<std::is_integral_v<InternalScalar>
+                                       && std::numeric_limits<InternalScalar>::is_signed
+                                       && std::numeric_limits<InternalScalar>::digits <= 63,
+                                       __int128_t, Exact>;
+#else
+      using Wide = Exact;
+#endif
+      const Wide a(hf), b(hg);
+      std::array<Wide, dim+1> coefficients;
+      for ( Dimension k = 0; k < dim; ++k )
+        coefficients[k] = a * Wide(g.N[k]) - b * Wide(f.N[k]);
+      coefficients[dim] = a * Wide(g.c) - b * Wide(f.c);
+
+      Wide divisor = 0;
+      for ( Wide value : coefficients )
+        {
+          if ( value < 0 ) value = -value;
+          while ( value != 0 )
+            {
+              const Wide remainder = divisor % value;
+              divisor = value;
+              value = remainder;
+            }
+          if ( divisor == 1 ) break;
+        }
+      if ( divisor == 0 ) return HalfSpace( InternalVector::zero, 0 );
+      const auto narrow = [&]( Wide value ) -> InternalScalar {
+        value /= divisor;
+        if constexpr ( std::numeric_limits<InternalScalar>::is_bounded )
+          if ( value < std::numeric_limits<InternalScalar>::lowest()
+               || value > std::numeric_limits<InternalScalar>::max() )
+            throw std::overflow_error( "QuickHull cone coefficient exceeds InternalScalar" );
+        return static_cast<InternalScalar>(value);
+      };
+      InternalVector normal;
+      for ( Dimension k = 0; k < dim; ++k ) normal[k] = narrow(coefficients[k]);
+      return HalfSpace( normal, narrow(coefficients[dim]) );
+    }
 
     /// Computes an halfspace from dimension points specified by \a
     /// simplex with vertices in a range \a vpoints of Point. It is

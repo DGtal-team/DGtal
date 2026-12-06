@@ -14,10 +14,13 @@ namespace DGtal {
 
 Part of the \ref packageGeometry.
 
-This part of the manual describes the DGtal implementation of the
-famous "QuickHull" algorithm by Barber et al. \cite barber1996 , and
-how to use it to compute convex hulls and Delaunay convex cell
-decompositions.
+This part of the manual describes fast convex hull algorithms in DGtal
+(e.g. the DGtal implementation of the famous "QuickHull" algorithm by
+Barber et al. \cite barber1996 ), and how to use them to compute convex
+hulls and Delaunay convex cell decompositions.
+
+For implementation details and measurements with respect to other
+geometric libraries, see @subpage moduleQuickHullDeveloper.
 
 [TOC]
 
@@ -36,7 +39,16 @@ exampleGenericLatticeConvexHull4D.cpp
 @note Since version 2.0, QuickHull detects the affine dimension of
 input sets of points exactly. You may also use class
 GenericLatticeConvexHull to compute the convex hull of non full
-dimensional sets. See  \ref dgtal_quickhull_sec4
+dimensional sets. See  \ref dgtal_quickhull_sec4 .
+
+@note Since version 2.2, Quickhull has been optimized to avoid
+redundant computations especially in higher dimensions (4D and
+more). Furthermore, convex hull methods in ConvexityHelper have
+built-in tests to choose the best algorithm to compute a convex hull
+in 2D and 3D, e.g. radix-sort and chaining in 2d and by slices in
+3d. Speed-up of factor 10-20 in 2D and factor 2 in 3D are achieved,
+see \ref dgtal_quickhull_cgal_planar and \ref
+dgtal_quickhull_spatial_times .
 
 @section dgtal_quickhull_sec1 The QuickHull convex hull algorithm
 
@@ -55,42 +67,28 @@ inside the current hull, or it is associated to only one facet.
 Points \b on each facet and \b neighbors of facets are computed (easy
 for a simplex) and all the facets are then queued.
 
-2. While the queue of facets is not empty, the front facet \a f is popped.
-   - ignore it if contains no "above" point(s)
-   - otherwise pick the furthest above point \a p
-   - find by neighbor adjacencies from \a f all the facets visible from \a p (i.e. \a p is above them)
-   - define the horizon H as the set of ridges R, where a ridge is a pair of two neighbor facets, where the first is visible from \a p, whilst the second is not.
-   - define the new facets as the ones formed by the umbrella from \a p to its ridges.
-   - merge possible parallel facets and update "on" points
-   - reassign "above" points of \a f to these new facets and put them into the queue
 
-3. The algorithm stops when all current facets have no "above" points.
+2. Select a furthest outside point P of the next nonempty facet.
+   Traverse adjacent facets whose closed exterior contains P.
+   Their interface with the retained facets is the horizon.
+   Join P to each horizon ridge, combining pieces of each tangent facet.
+   Update neighbors and redistribute the displaced outside points.
+3. Repeat until no outside points remain. Extract vertices if requested.
 
-4. Optionally it extracts vertices of the convex hull polytope by
-determining the "on" points that belong to at least \a d facets.
+Facets can have arbitrarily many vertices. This preserves coplanar faces
+and non-simplicial Delaunay cells. Exactness requires sufficient integer
+range throughout the computation, including lifting and height tests.
 
-@note In opposition to the usual `qhull` implementation, this
-class uses a kernel that can be chosen in order to provide exact
-computations. This is the case for lattice points, but also rational
-points. Computation times are very similar.
+@subsection qh_batches Adding points in batches
 
-@note In opposition to `CGAL 3D convex hull` package, or with the
-arbitrary dimensional `CGAL dD Triangulation` package, this algorithm does
-not build a simplicial convex hull. Facets may not be triangles or
-simplices in higher dimensions. This happens frequently for lattice
-points, where coplanar and cospherical situations are common.
-
-@note This version is generally more than twice faster than `CGAL` function
-`convex_hull_3` for the usual CGAL kernels Cartesian and
-Exact_predicates_inexact_constructions_kernel.
-
-@note However this implementation is not tailored for incremental
-dynamic convex hull computations.
-
-@note Last, the method for computing the Delaunay triangulation by
-using the convex hull in a higher dimensional space is generally much
-slower than CGAL method for computing the Delaunay triangulation by
-point location (5-10 times slower in our experience).
+After a successful full-dimensional computation, call
+`hull.addPoints(batch, true)` and check its Boolean result. The second
+argument reuses equal converted points. Its default is false. Input
+indices continue after the preceding batch. Existing point mappings
+survive, but obtain vertex and facet indices again after each update.
+The previous completion stage is restored on success. Rebuild after
+a geometric failure. For lower-dimensional inputs see
+@ref dgtal_quickhull_sec4.
 
 @section dgtal_quickhull_sec2 Convex hull and Delaunay cell complex
 
@@ -139,12 +137,6 @@ then the following table sums up these rules.
 If you use rational kernels with a given precision \f$ p \f$, you
 should divide the above values by \f$ p \f$.
 
-@note With respect to the choice DGtal::int64_t for both
-`CoordinateInteger` and `InternalInteger`, expect a 25 times slow-down
-factor if you use DGtal::BigInteger for `InternalInteger`, and a 35
-times slow-down factor if you use DGtal::BigInteger for both
-`CoordinateInteger` and `InternalInteger`.
-
 @subsection dgtal_quickhull_sec21 Convex hull of lattice points
 
 To compute the convex hull of lattice points, you need to include `QuickHull.h`.
@@ -187,24 +179,6 @@ OBJ file.
 </td>
 </tr>
 </table>
-
-To give an idea of computation times, for 1e7 lattice points randomly chosen in a ball of radius 1000, computations times are as follows on a Macbook pro (processor 2,7 GHz Quad-Core Intel Core i7, memory 16 GB 2133 MHz LPDDR3):
-
-\verbatim
-examples/geometry/tools/exampleLatticeBallQuickHull3D 10000000 1000
-
-#points=9990515 #vertices=14183 #facets=28036
-purge duplicates= 4221 ms.
-init simplex    = 223 ms.
-quickhull core  = 3214 ms.
-compute vertices= 255 ms.
-total time      = 7913 ms.
-\endverbatim
-
-@note Half of the time is spent on removing duplicated input
-points. If you know that your range of points does not contain
-duplicates, you can specify it to QuickHull::setInput.
-
 
 @subsection dgtal_quickhull_sec22 Convex hull of rational points
 
@@ -268,28 +242,6 @@ that represents the convex hull boundary and save it as OBJ file.
 
 </table>
 
-To give an idea of computation times, for 1e7 real points randomly chosen in a ball of radius 1000, computations times are as follows on a Macbook pro (processor 2,7 GHz Quad-Core Intel Core i7, memory 16 GB 2133 MHz LPDDR3), for a precision of 1024:
-
-\verbatim
-examples/geometry/tools/exampleRationalBallQuickHull3D 10000000 1000 1024
-
-#points=10000000 #vertices=14267 #facets=28503
-purge duplicates= 4049 ms.
-init simplex    = 322 ms.
-quickhull core  = 3271 ms.
-compute vertices= 239 ms.
-total time      = 7882 ms.
-\endverbatim
-
-@note Half of the time is spent on removing duplicated input
-points. If you know that your range of points does not contain
-duplicates, you can specify it to QuickHull::setInput.
-
-@note If you choose a too big precision, integer computations required
-by convex hull computations might overflow. You may consider using
-DGtal::BigInteger at least for the internal integer representation.
-
-
 @subsection dgtal_quickhull_sec23 Delaunay cell complex of lattice points (2D)
 
 Computing the Delaunay complex of lattice points is very similar to computing its convex hull. You should just use the appropriate kernel as follows:
@@ -330,20 +282,6 @@ facet numbered `hull.nbFiniteFacets()`.
 </td>
 </tr>
 </table>
-
-To give an idea of computation times, for 1e6 lattice points randomly chosen in a ball of radius 1000, computations times are as follows on a Macbook pro (processor 2,7 GHz Quad-Core Intel Core i7, memory 16 GB 2133 MHz LPDDR3):
-
-\verbatim
-examples/geometry/tools/exampleLatticeBallDelaunay2D 1000000 1000
-
-#points=856202 #vertices=856202 #facets=1459906
-purge duplicates= 284 ms.
-init simplex    = 15 ms.
-quickhull core  = 19316 ms.
-compute vertices= 1109 ms.
-total time      = 20723 ms.
-\endverbatim
-
 
 @subsection dgtal_quickhull_sec24 Delaunay cell complex of rational points (2D)
 
@@ -392,7 +330,7 @@ QuickHull::status. Possible states are
 - QuickHull::Status::FacetsCompleted All facets of the convex hull are identified.
 - QuickHull::Status::VerticesCompleted All vertices of the convex hull are determined.
 - QuickHull::Status::AllCompleted Same as VerticesCompleted.
-- QuickHull::Status::NotFullDimensional The run cannot proceed in the kernel dimension. For a known maximal simplex, its size gives the affine rank.
+- QuickHull::Status::NotFullDimensional The run cannot proceed in the kernel dimension. For a known maximal simplex, its size minus one gives the affine rank for nonempty input.
 - QuickHull::Status::InvalidRidge Error: some ridge is not consistent (probably integer overflow).
 - QuickHull::Status::InvalidConvexHull Error: the convex hull does not contain all its points (probably integer overflow).
 
@@ -417,6 +355,78 @@ processed-point indices.
 Class ConvexityHelper offers several functions that makes easier the
 computation of convex hull or Delaunay complex (of course with a
 little bit less flexibility than using QuickHull directly).
+
+@subsection dgtal_quickhull_selection How ConvexityHelper selects a lattice hull algorithm
+
+Both ConvexityHelper::computeConvexHullVertices and
+ConvexityHelper::computeLatticePolytope use the following rules. The
+first returns extreme points. The second constructs a bounded intersection
+of half-spaces in ambient coordinates. The thresholds are empirical.
+The dimension in this table is the ambient dimension, including when
+all points happen to lie in a proper affine subspace.
+
+| Input | Preparation | Final computation |
+| --- | --- | --- |
+| 2D vector, narrow box | Keep line extrema in a dense array | Andrew's two chains |
+| Other 2D vectors | Lexicographic order, skipping sorting when already ordered | Andrew's two chains |
+| 2D intervals | Read ordered line extrema | Andrew's two chains |
+| 3D vector, small or very dispersed | Use original points | Direct hull |
+| 3D vector, compact projection | Grid of line extrema, then planar chains | Hull of slice vertices |
+| Other 3D vectors | Group and order slices by sorting, then planar chains | Hull of slice vertices |
+| 3D intervals | Read line extrema, optionally group by slice | Hull of retained points |
+| Dimension 4 and above | Use vector directly or extract interval extrema | Direct hull |
+
+In 2D a narrow box has a shorter inclusive side at most the input size
+and at most 1048576. For the remaining inputs, comparison sorting handles
+up to 64 points. Larger inputs use radix sorting for standard signed
+integers up to 64 bits. Other coordinate types use comparison sorting.
+The dense arrays in both dimensions require these fixed-width signed
+coordinates. The planar polytope follows directly from the ordered cycle,
+including points and segments. See @ref dgtal_quickhull_cgal_planar.
+
+@par Three-dimensional vectors
+For fewer than 64 input points the helper skips reduction. Otherwise
+one pass determines the box. Write its inclusive side lengths in increasing
+order as W0, W1 and W2. Slice perpendicular to the shortest axis and
+take line extrema along the longest axis. The projected grid then has
+S = W0 times W1 entries. Equal widths favor xy slices with extrema along y.
+For n input points the first applicable rule wins.
+
+- If S exceeds 50 times n, use the original input.
+- If S is at most n and at most 1048576, use a grid when the coordinate
+  type permits. Each entry holds two coordinates (8 MiB maximum for
+  32-bit coordinates). Traversal in slice and line order feeds Andrew's
+  scan directly. Reduction takes O(n + S) time and O(S) auxiliary space.
+- Otherwise sort by slice, line and position along the line, then scan.
+
+Every discarded point belongs to the convex hull of retained points in
+its own slice. Taking the hull of their union therefore preserves the
+ambient hull and its affine dimension. This also works for hollow objects
+and disconnected rows. The projection size is a proxy for occupancy.
+A single outlier can change the selected path.
+
+@par Packed inputs and explicit slices
+For LatticeSetByIntervals the packing axis fixes the line direction.
+In 3D the helper uses the wider transverse axis in each slice. Apply
+the small and dispersed tests above to the endpoint count and the
+projected area perpendicular to packing. Otherwise stable grouping by
+the frozen coordinate preserves the existing planar order.
+For explicit cuts use ConvexityHelper::computeConvexHullVerticesBySlices.
+The requested axes override automatic axis selection and slices are
+processed even on sparse inputs. The UnorderedSetByBlock overload uses
+the two extreme occupied bits of each nonempty word before sorting.
+The final hull runs once on the candidates. Higher-dimensional explicit
+slices are also available.
+
+@par Final hull and degeneracies
+Outside the specialized planar path the helper uses QuickHull, with a
+simplex shortcut for small polytope inputs. GenericLatticeConvexHull
+handles reduced affine dimension when needed. The requested Minkowski
+constraints are built by the usual polytope routines. Check canBeSummed()
+before adding coordinate segments. Vertex order in 3D can depend on the
+selected path. Use QuickHull directly when original input indices,
+facet adjacency or incremental insertion are needed.
+See @ref dgtal_quickhull_spatial_times for measurements.
 
 @subsection dgtal_quickhull_sec31 Build a lattice polytope (nD)
 
@@ -449,6 +459,32 @@ BoundedLatticePolytope::canBeSummed before performing these sums.
 A hull of reduced affine rank may have a valid half-space
 representation without the additional constraints.
 
+@subsection qh_indexed_boundary Extract facets and their neighbors
+
+Use ConvexityHelper::computeConvexHullFacets for a full-dimensional
+lattice hull. Given a point vector X in 3D, the following call returns
+one polygon per geometric facet. Adjacent polygons share a ridge.
+
+@code
+using Helper = DGtal::ConvexityHelper<3,int,std::int64_t>;
+Helper::PointRange vertices;
+std::vector<Helper::IndexRange> faces, neighbors;
+if (Helper::computeConvexHullFacets(vertices, faces, X, true, &neighbors))
+{
+  // faces[f] indexes vertices. neighbors[f] indexes faces.
+  // The two lists need not have corresponding orders.
+}
+@endcode
+
+Omit the last argument to skip copying adjacency. The method returns
+false for reduced rank. Use computeConvexHullVertices or
+computeLatticePolytope if points and segments must also be represented.
+In 2D it links consecutive vertices of the planar cycle. In 3D it uses
+the same automatic slice selection as the vertex method. The lattice
+surface and cell complex constructors share this path. Higher dimensions
+use direct QuickHull. See @ref dgtal_quickhull_cgal for separate timings
+of vertex and facet extraction.
+
 @subsection dgtal_quickhull_sec32 Get boundary surface of lattice convex hull (3D)
 
 You may simply use one of the two static methods
@@ -460,10 +496,9 @@ hull of a set of 3D lattice points.
 
 You can use ConvexityHelper::computeConvexHullCellComplex to build a
 cell complex that represents the convex hull of the given lattice
-points. This complex has exactly 1 full dimension cell, as many
-codimension 1 facets as the number of polytope faces, and as many
-vertices than the points lying on the convex hull boundary.
-w
+points. The complex has one finite full-dimensional cell, one face per
+geometric facet and one vertex per extreme point.
+
 \code
 typedef ConvexityHelper< 3 > Helper;
 typedef Helper::Point        Point;
@@ -755,142 +790,11 @@ in the bounding box but outside the affine plane.</figcaption>
 </figure>
 @endhtmlonly
 
-@section dgtal_quickhull_cgal Comparison with CGAL on integer point sets
-
-The benchmark uses full-dimensional integer point sets in dimensions 2 to 5.
-The inputs are lattice balls, filled boxes, and uniform samples without
-replacement from the integer box `[-80,80]^d`. DGtal uses the integral
-QuickHull kernel with 32-bit coordinates and 64-bit internal arithmetic.
-It maintains non-simplicial facets, with a direct ridge test in dimension 4
-and an affine rank test for ridge adjacency from dimension 5 onward.
-
-CGAL 6.0.1 is tested through three interfaces.
-
-- In 2D and 3D, `convex_hull_2` and `convex_hull_3` use the
-  `Exact_predicates_inexact_constructions_kernel` (EPICK). The input
-  integers are exactly representable as doubles. The 3D result is
-  a triangular surface mesh.
-  [CGAL 3D convex hulls](https://doc.cgal.org/6.0.1/Convex_hull_3/index.html)
-- In 4D and 5D, the historical `Convex_hull_d<Homogeneous_d<Gmpz>>`
-  interface computes the hull directly with exact multiprecision
-  arithmetic and produces a simplicial boundary. This interface is
-  deprecated.
-  [CGAL dD convex hulls](https://doc.cgal.org/6.0.1/Convex_hull_d/index.html)
-- A second 4D and 5D implementation uses
-  `CGAL::Triangulation<CGAL::Epick_d<CGAL::Dimension_tag<D>>>` with
-  filtered exact predicates. It constructs a volume triangulation.
-  Each full cell incident to the infinite vertex gives a boundary
-  simplex by dropping that vertex.
-  [CGAL dD triangulations](https://doc.cgal.org/6.0.1/Triangulation/index.html)
-
-Times are in milliseconds. Each engine runs once for warm-up and three
-times for timing for each of three seeds. The tables report the median
-of the three per-seed medians. Measurements use GCC 14.2 with `-O3` on
-one logical core of an AMD EPYC 9V74. Input generation and correctness
-checks are outside the timed region. The fastest total time within
-each row is in bold. Facet and cell counts describe the output and
-are reported separately from the times.
-
-@subsection dgtal_quickhull_cgal_direct Direct convex hull interfaces
-
-The times include point conversion and hull construction. The facet
-counts refer to DGtal's geometric facets and CGAL's boundary simplices,
-respectively. Across all 33 paired runs, the primitive supporting
-hyperplanes agree and the CGAL boundary contains every DGtal hull
-vertex. The numbers in dimensions 4 and 5 apply to the historical CGAL
-interface and its multiprecision kernel.
-
-| Input | Points | DGtal total | CGAL total | DGtal facets | CGAL simplices |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 2D Lattice ball | 20,081 | **1.100** | 1.110 | 60 | 60 |
-| 2D Uniform cloud | 20,000 | **0.843** | 2.162 | 5 | 5 |
-| 3D Lattice ball | 24,405 | **6.506** | 12.504 | 620 | 872 |
-| 3D Uniform cloud | 20,000 | **2.709** | 6.164 | 115 | 174 |
-| 3D Filled box | 19,683 | **1.505** | 5.713 | 6 | 12 |
-| 4D Lattice ball | 3,121 | **18.502** | 1242.400 | 688 | 2740 |
-| 4D Uniform cloud | 2,000 | **9.930** | 437.935 | 1194 | 1344 |
-| 4D Filled box | 625 | **0.684** | 538.461 | 8 | 694 |
-| 5D Lattice ball | 221 | **14.048** | 414.927 | 232 | 2294 |
-| 5D Uniform cloud | 500 | **80.386** | 1179.480 | 3742 | 3742 |
-| 5D Filled box | 243 | **3.724** | 1061.740 | 10 | 1590 |
-
-@subsection dgtal_quickhull_cgal_boundary CGAL triangulation and simplicial boundary
-
-Here the CGAL time includes point conversion, volume triangulation
-and extraction of the boundary simplices. The boundary can contain
-extra points on edges or facets of the hull. The timings compare the
-cost of producing these different representations.
-
-| Input | Points | DGtal total | CGAL boundary total | CGAL volume cells | CGAL boundary simplices |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 4D Lattice ball | 3,121 | **17.004** | 21.811 | 31577 | 3773 |
-| 4D Uniform cloud | 2,000 | **10.854** | 11.113 | 16223 | 1386 |
-| 4D Filled box | 625 | **0.680** | 3.263 | 3611 | 2627 |
-| 5D Lattice ball | 221 | 14.638 | **6.138** | 6435 | 3300 |
-| 5D Uniform cloud | 500 | 85.275 | **20.138** | 23368 | 3742 |
-| 5D Filled box | 243 | **3.578** | 4.141 | 3213 | 3490 |
-
-@subsection dgtal_quickhull_cgal_geometry Comparison with the same geometric outputs
-
-For a like-for-like comparison of extreme vertices and supporting
-hyperplanes, the CGAL timings below also include post-processing.
-Each boundary simplex supplies an integer hyperplane equation, which
-is normalized by the greatest common divisor of its coefficients and
-with a canonical sign. The normal and the constant term identify
-coincident supporting hyperplanes and distinguish parallel planes at
-different offsets. The grouping also records the distinct supporting
-planes incident to each point of the boundary.
-
-A point is extreme exactly when its incident plane normals span the
-ambient space. The benchmark checks this rank by exact integer
-elimination. The time includes plane extraction and grouping, incidence
-construction, and extreme-vertex filtering. It excludes reconstruction
-of the adjacency graph between the merged facets. The extreme vertex
-sets and primitive supporting hyperplanes agree in all 18 paired runs.
-
-| Input | Points | DGtal total | CGAL through boundary | CGAL planes and incidences | CGAL vertex filtering | CGAL total |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 4D Lattice ball | 3,121 | **18.780** | 22.542 | 1.361 | 1.240 | 25.013 |
-| 4D Uniform cloud | 2,000 | **9.276** | 12.780 | 0.639 | 0.545 | 14.319 |
-| 4D Filled box | 625 | **0.721** | 3.871 | 0.728 | 0.026 | 4.732 |
-| 5D Lattice ball | 221 | 15.503 | 6.620 | 1.432 | 0.316 | **8.359** |
-| 5D Uniform cloud | 500 | 87.554 | 20.973 | 2.933 | 1.300 | **25.831** |
-| 5D Filled box | 243 | **3.836** | 4.162 | 1.343 | 0.055 | 5.567 |
-
-The phase columns and the totals are medians computed independently.
-With this output, DGtal is faster on the three tested 4D families and
-on the 5D filled box. The CGAL triangulation is faster on the tested
-5D lattice ball and uniform cloud.
 
 @section dgtal_quickhull_sec5 Further notes
 
-Since 2.0, the QuickHull and ConvexityHelper classes have been slightly improved:
-
-- The determination of the full dimensionality of input points is now
-  exact: it keeps a randomized initial approach to try to get an as
-  big as possible initial simplex, but if no simplex was found, it
-  uses \ref AffineGeometry to determine the exact affine dimension of the input.
-
-
-- For hulls of any affine rank, use ConvexityHelper::computeLatticePolytope
-  or ConvexityHelper::computeConvexHullVertices. The older
-  ConvexityHelper::computeDegeneratedLatticePolytope and
-  ConvexityHelper::computeDegeneratedConvexHullVertices entry points
-  are deprecated.
-
-- method ConvexHullCommonKernel::compute( const std::vector<
-  CoordinatePoint >& vpoints, const CombinatorialPlaneSimplex& simplex
-  ), whose aim is to compute a vector orthogonal to the affine space
-  spanned by a given d-simplex, uses now
-  AffineGeometry::orthogonalVector instead of cofactor computations
-  with SimpleMatrix.
-
-  This approach is quicker when the dimension d increases (with a
-  complexity upper bounded by \f$O(d^3)\f$), while keeping the same
-  running times as before in 2D and 3D.
-
-  For instance, in 6D, quickhull is almost twice faster than before.
-
+For timing protocols, arithmetic bounds and implementation choices see
+@ref moduleQuickHullDeveloper. Disable duplicate removal when the converted
+points are known to be distinct. Rounding rational inputs can create duplicates.
 */
-
-} //  namespace DGtal
+}

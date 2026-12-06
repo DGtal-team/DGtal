@@ -100,7 +100,7 @@ namespace DGtal
   ///   typedef DGtal::QuickHull< Kernel3D >         QuickHull3D;
   ///   // (1) create range of random points in ball
   ///   std::vector< Point > V;
-  ///   const auto R2 = R/// R;
+  ///   const auto R2 = R * R;
   ///   for ( int i = 0; i < nb; ) {
   ///     Point p( rand() % (2*R+1) - R, rand() % (2*R+1) - R, rand() % (2*R+1) - R );
   ///     if ( p.squaredNorm() < R2 ) { V.push_back( p ); i++; }
@@ -128,22 +128,15 @@ namespace DGtal
   /// }
   /// @endcode
   ///
-  /// @note In opposition with the usual QuickHull implementation, this
-  /// class uses a kernel that can be chosen in order to provide exact
-  /// computations. This is the case for lattice points.
+  /// Facets retain their full polygonal or polyhedral structure.
+  /// Use addPoints to extend a completed full-dimensional hull by batches.
+  /// Size the kernel integer types for all predicates, including heights.
+  /// Widening the cone products alone cannot prevent overflow elsewhere.
   ///
-  /// @note In opposition with CGAL `3D convex hull` package, or with
-  /// the arbitrary dimensional `dD Triangulation` package, this
-  /// algorithm does not build a simplicial convex hull. Facets may not
-  /// be triangles or simplices in higher dimensions.
-  ///
-  /// @note This version is generally more than twice faster than CGAL
-  /// convex_hull_3 for the usual CGAL kernels Cartesian and
-  /// Exact_predicates_inexact_constructions_kernel.
-  ///
-  /// @note However this implementation is not tailored for incremental
-  /// dynamic convex hull computations.
-  ///
+  /// Each insertion caches signed heights during horizon traversal and
+  /// extends tangent facets by index. Kernels providing coneHalfSpace
+  /// construct the remaining planes directly from adjacent half-spaces.
+  /// See @ref moduleQuickHullDeveloper for invariants and measurements.
   /// @tparam TKernel any type of QuickHull kernel, like ConvexHullIntegralKernel.
   template < typename TKernel >
   struct QuickHull
@@ -284,8 +277,9 @@ namespace DGtal
     /// @param[in] K_ a kernel for computing facet geometries.
     /// @param[in] dbg the trace level, from 0 (no) to 3 (very verbose).
     /// @param[in] minIncidenceFacets Minimum number of new facets for
-    /// testing the incidence filter in dimension 4 and above. Zero disables it.
-    QuickHull( const Kernel& K_ = Kernel(), int dbg = 0, Size minIncidenceFacets = 0 )
+    /// the incidence filter (dimensions 4 and above, at most 512 new facets).
+    /// Zero disables it. The default is 12 from dimension 5 and zero below.
+    QuickHull( const Kernel& K_ = Kernel(), int dbg = 0, Size minIncidenceFacets = (dimension >= 5 ? 12 : 0) )
       : kernel( K_ ), debug_level( dbg ), myStatus( Status::Uninitialized ),
         myMinIncidenceFacets( minIncidenceFacets )
     {}
@@ -670,7 +664,9 @@ namespace DGtal
       for ( Index fi = 0; fi < facets.size(); ++fi )
         Q.push( fi );
       Index n = 0;
-      while ( processFacet( Q ) ) {
+      // Local to this batch. Compaction and addPoints may renumber facets.
+      std::vector<HorizonVisit> visits;
+      while ( processFacet( Q, visits ) ) {
         if ( debug_level >= 1 )
           trace.info() << "---- Iteration " << n++ << " #Q=" << Q.size() << std::endl;
       }
@@ -1084,13 +1080,29 @@ namespace DGtal
     /// updates the queue accordingly (top facet popped, new facets
     /// pushed).
     ///
+    /// Scratch entry indexed by old facet. Each exterior apex is inserted
+    /// once per batch, so its point index is a unique traversal stamp.
+    struct HorizonVisit {
+      Index apex = UNASSIGNED;
+      InternalScalar height = 0;
+      Index extension = UNASSIGNED;
+    };
+
+    /// Process one queue entry with independent scratch storage.
+    bool processFacet( std::queue<Index>& Q )
+    {
+      std::vector<HorizonVisit> visits;
+      return processFacet( Q, visits );
+    }
+
     /// @param[in,out] Q a queue of facet index to process. which is
     /// updated by the method.
+    /// @param[in,out] visits Scratch storage shared across this batch.
     ///
     /// @return 'true' if there is still work to do, 'false' when finished
     ///
     /// @note Core of Quickhull algorithm.
-    bool processFacet( std::queue< Index >& Q )
+    bool processFacet( std::queue< Index >& Q, std::vector<HorizonVisit>& visits )
     {
       // If Q empty, we are done
       if ( Q.empty() ) return false;
@@ -1132,26 +1144,23 @@ namespace DGtal
         }
       }
       const Point& p = points[ furthest_v ];
-      // Extracts Visible facets V and Horizon Ridges H
-      std::vector< Index > V;   // visible facets
-      std::set< Index >    M;   // marked facets (are in E or were in E)
-      std::queue< Index >  E;   // queue to extract visible facets
-      std::vector< Ridge > H;   // horizon ridges
-      E.push  ( F );
-      M.insert( F );
-      while ( ! E.empty() ) {
-        Index G = E.front(); E.pop();
-        V.push_back( G );
-        for ( auto& N : facets[ G ].neighbors ) {
-          if ( aboveOrOn( facets[ N ], p ) ) {
-            if ( M.count( N ) ) continue;
-            E.push( N );
-          } else {
-            H.push_back( { G, N } );
+      // V doubles as a breadth-first queue. Classify each neighbor once,
+      // but emit every crossing, even if its retained facet was seen before.
+      IndexRange V{ F };
+      std::vector<Ridge> H;
+      visits.resize( facets.size() );
+      visits[F] = { furthest_v, furthest_h, UNASSIGNED };
+      for ( Index i = 0; i < V.size(); ++i )
+        for ( Index n : facets[V[i]].neighbors )
+          {
+            auto& visit = visits[n];
+            if ( visit.apex != furthest_v )
+              {
+                visit = { furthest_v, height(facets[n], p), UNASSIGNED };
+                if ( visit.height >= 0 ) V.push_back(n);
+              }
+            if ( visit.height < 0 ) H.emplace_back(V[i], n);
           }
-          M.insert( N );
-        }
-      } // while ( ! E.empty() )
       if ( debug_level >= 1 ) {
         trace.info() << "#Visible=" << V.size() << " #Horizon=" << H.size()
                   << " furthest_v=" << furthest_v << std::endl;
@@ -1162,80 +1171,77 @@ namespace DGtal
           myStatus = Status::InvalidRidge;
           return false;
         }
-      // Create new facets
       IndexRange new_facets;
-      // For each ridge R in H
-      for ( Index i = 0; i < H.size(); i++ )
+      new_facets.reserve( H.size() );
+      for ( const auto& ridge : H )
         {
-          // Create a new facet from R and p
-          IndexRange ridge = pointsOnRidge( H[ i ] );
-          if ( debug_level >= 3 ) {
-            trace.info() << "Ridge (" << H[i].first << "," << H[i].second << ") = {";
-            for ( auto&& r : ridge ) trace.info() << " " << r;
-            trace.info() << " } furthest_v=" << furthest_v << std::endl;
-          }
-          IndexRange base( 1 + ridge.size() );
-          Index j     = 0;
-          base[ j++ ] = furthest_v;
-          for ( auto&& v : ridge ) base[ j++ ] = v;
-          if ( j < dimension ) {
-            trace.error() << "Bad ridge between " << std::endl
-                      << "- facet " << H[i].first << " ";
-            facets[ H[i].first ].display( trace.error() );
-            trace.error() << "- facet " << H[i].second << " ";
-            facets[ H[i].second ].display( trace.error() );
-            myStatus = Status::InvalidRidge;
-            return false;
-          }
-          // Try the prefix first. A valid supporting plane has the witness
-          // from the visible facet strictly below it.
-          const Index below = facets[ H[i].first ].below;
-          auto new_facet = makeFacet( base, below );
-          if ( aboveOrOn( new_facet, points[below] ) )
+          const auto [f,g] = ridge;
+          auto& source = visits[f];
+          auto base = pointsOnRidge(ridge);
+          base.insert( std::lower_bound(base.begin(),base.end(),furthest_v), furthest_v );
+          if ( base.size() < dimension )
             {
-              // The first d points can be dependent on a nonsimplicial ridge.
+              myStatus = Status::InvalidRidge;
+              return false;
+            }
+
+          // Distinct ridges in the same new support plane span an old
+          // facet through p. Its index uniquely identifies the extension.
+          // Only horizon incidences survive, so interior points of the
+          // old tangent facet are not copied wholesale.
+          if ( source.extension != UNASSIGNED )
+            {
+              auto& previous = facets[source.extension].on_set;
+              IndexRange merged;
+              merged.reserve( previous.size() + base.size() );
+              std::set_union( previous.begin(), previous.end(), base.begin(), base.end(),
+                              std::back_inserter(merged) );
+              previous.swap(merged);
+              makeNeighbors( source.extension, g );
+              continue;
+            }
+
+          const Index below = facets[f].below;
+          Facet next;
+          if constexpr ( requires { kernel.coneHalfSpace( facets[f].H, facets[g].H,
+                                                        source.height, visits[g].height ); } )
+            {
+              try
+                {
+                  next = Facet( kernel.coneHalfSpace( facets[f].H, facets[g].H,
+                                                     source.height, visits[g].height ), below );
+                }
+              catch ( const std::overflow_error& )
+                {
+                  myStatus = Status::InvalidConvexHull;
+                  throw;
+                }
+            }
+          else
+            {
+              // Compatibility with kernels constructing planes from points.
+              // A nonsimplicial ridge may have a dependent prefix.
               using RankPoint = PointVector<dimension, InternalScalar>;
-              const auto basis = AffineGeometry<RankPoint>::affineSubset( points, base );
+              const auto basis = AffineGeometry<RankPoint>::affineSubset(points,base);
               if ( basis.size() != dimension )
                 {
                   myStatus = Status::InvalidRidge;
                   return false;
                 }
-              new_facet = makeFacet( basis, below );
-              if ( aboveOrOn( new_facet, points[below] ) )
-                {
-                  myStatus = Status::InvalidRidge;
-                  return false;
-                }
+              next = makeFacet(basis,below);
             }
-          Index nf = newFacet();
-          new_facets.push_back( nf );
-          facets[ nf ] = std::move( new_facet );
-          // Keep the full incidence list for ridge intersections, even when
-          // the plane was computed from a smaller independent subset.
-          facets[ nf ].on_set = IndexRange { base.cbegin(), base.cend() };
-          std::sort( facets[ nf ].on_set.begin(), facets[ nf ].on_set.end() );
-          makeNeighbors( nf, H[ i ].second );
-          if ( debug_level >= 3 ) {
-            trace.info() << "* New facet " << nf << " ";
-            facets[ nf ].display( trace.info() );
-          }
-          // Several horizon ridges can generate the same supporting plane.
-          for ( Index k = 0; k < new_facets.size() - 1; k++ )
-            if ( areFacetsParallel( new_facets[ k ], nf ) ) {
-              if ( debug_level >= 1 ) {
-                trace.info() << "Facets " << new_facets[ k ] << " and " << nf
-                          << " are parallel => merge." << std::endl;
-              }
-              mergeParallelFacets( new_facets[ k ], nf );
-              new_facets.pop_back();
-              deleteFacet( nf );
-              if ( debug_level >= 3 ) {
-                facets[ new_facets[ k ] ].display( trace.info() );
-              }
-              // nf has been cleared and cannot be compared again.
-              break;
+          if ( aboveOrOn(next,points[below]) )
+            {
+              myStatus = Status::InvalidRidge;
+              return false;
             }
+          next.on_set = std::move(base);
+          const Index nf = newFacet();
+          facets[nf] = std::move(next);
+          new_facets.push_back(nf);
+          makeNeighbors(nf,g);
+          if ( source.height == 0 ) source.extension = nf;
+          if ( debug_level >= 3 ) facets[nf].display(trace.info());
         }
       connectNewFacets( new_facets, furthest_v );
       // Extracts all outside points from visible facets V
