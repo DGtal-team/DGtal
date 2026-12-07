@@ -371,3 +371,77 @@ TEST_CASE( "QuickHull shares a maximal affine simplex with the reduced hull",
   for ( std::size_t i = 0; i < triangle.size(); ++i )
     CHECK( quick.comp2input[i] == i );
 }
+
+TEST_CASE("Intrinsic rank selects planar and spatial hulls in a translated 4D lattice",
+          "[generic_lattice_convex_hull][slices]")
+{
+  using H = DGtal::GenericLatticeConvexHull<4>;
+  using P = H::Point;
+  const auto lift = [](int x,int y,int z) { return P{x,y,z,7+x-2*y+z}; };
+  H h;
+  for (int rank : {3,2,3})
+    {
+      // The supplied simplex consists of interior points. None is extreme.
+      std::vector<P> input{lift(2,2,0),lift(3,2,0),lift(2,3,0)};
+      if (rank==3) input.push_back(lift(2,2,1));
+      const int lo = rank==3 ? -2 : 0;
+      const int hi = rank==3 ? 3 : 0;
+      for (int z=lo;z<=hi;++z)
+        for (int y=0;y<=5;++y)
+          for (int x=0;x<=5;++x) input.push_back(lift(x,y,z));
+      input.push_back(lift(5,5,hi));
+      H::IndexRange simplex{0,1,2};
+      if (rank==3) simplex.push_back(3);
+      REQUIRE(h.compute(input,simplex));
+      CHECK(h.affine_dimension==rank);
+      REQUIRE(h.positions.size()==(rank==2 ? 4u : 8u));
+      CHECK(h.facets.size()==2u*rank);
+      CHECK(h.projected_points.size()==input.size());
+      for (std::size_t i=0;i<h.positions.size();++i)
+        {
+          REQUIRE(h.vertex2point[i]<input.size());
+          CHECK(input[h.vertex2point[i]]==h.positions[i]);
+          CHECK(h.vertex2point[i]!=input.size()-1);
+        }
+      for (const auto& face:h.facets)
+        {
+          CHECK(face.size()==(rank==2 ? 2u : 4u));
+          for (auto i:face) CHECK(i<h.positions.size());
+        }
+      CHECK(h.count()==(rank==2 ? 36 : 216));
+      CHECK(h.countInterior()==(rank==2 ? 16 : 64));
+      CHECK(h.countBoundary()==(rank==2 ? 20 : 152));
+      const auto poly=h.makeAmbientPolytope();
+      CHECK(poly.isInside(lift(2,2,0)));
+      CHECK_FALSE(poly.isInside(lift(6,2,0)));
+      CHECK_FALSE(poly.isInside(lift(2,2,0)+P{0,0,0,1}));
+      simplex[1]=simplex[0];
+      CHECK_FALSE(h.compute(input,simplex));
+    }
+}
+
+TEST_CASE("ConvexityHelper recovers a rank-three box in four dimensions",
+          "[generic_lattice_convex_hull][convexity_helper]")
+{
+  using Helper = DGtal::ConvexityHelper<4,int,std::int64_t>;
+  using P = Helper::Point;
+  std::vector<P> input;
+  std::set<P> corners;
+  for (int x=0;x<5;++x)
+    for (int y=0;y<5;++y)
+      for (int z=0;z<5;++z)
+        {
+          const P p{x,y,z,x+y-z};
+          input.push_back(p);
+          if (x%4==0 && y%4==0 && z%4==0)
+            corners.insert(p);
+        }
+  input.push_back(input.front());
+  const auto vertices = Helper::computeConvexHullVertices(input);
+  const std::set<P> actual(vertices.begin(),vertices.end());
+  CHECK(actual==corners);
+  const auto poly = Helper::computeLatticePolytope(input);
+  CHECK(poly.isInside(P{2,2,2,2}));
+  CHECK_FALSE(poly.isInside(P{2,2,2,3}));
+  CHECK(poly.count()==125);
+}

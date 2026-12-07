@@ -367,6 +367,8 @@ namespace DGtal
     /// @name Morphological services
     /// @{
 
+    /// @anchor dc_service_polytope_range
+    ///
     /// Given a range of distinct points \a X, computes the tightiest
     /// polytope that enclosed it. Note that this polytope may contain
     /// more lattice points than the given input points.
@@ -382,7 +384,6 @@ namespace DGtal
     LatticePolytope makePolytope( const PointRange& X,
                                   bool make_minkowski_summable = false ) const;
 
-    /// Computes the convex hull using only the extrema of each packed row.
     /// Tests full convexity on the integer grid of a polytope.
     /// @tparam TPolytope the lattice or rescaled rational polytope type.
     /// @param P the polytope, with denominator one in the rational case.
@@ -397,6 +398,8 @@ namespace DGtal
     LatticePolytope makePolytope( const LatticeSet& X,
                                   bool make_minkowski_summable = false ) const;
 
+    /// @anchor dc_service_sum_range
+    ///
     /// Performs the digital Minkowski sum of \a X along direction \a i
     /// @param i any valid dimension
     /// @param X any \b sorted range of digital points
@@ -405,20 +408,28 @@ namespace DGtal
     /// translation of X of one along direction \a i.
     PointRange U( Dimension i, const PointRange& X ) const;
 
+    /// @anchor dc_service_zero_range
+    ///
     /// Tells if a given point range \a X is digitally 0-convex,
     /// i.e. \f$ \mathrm{Cvxh}(X) \cap \mathbb{Z}^d = X \f$. It works
     /// for arbitrary set of points in arbitrary dimension.
     ///
     /// @param X any range of \b pairwise \b distinct points
     ///
-    /// @return 'true' iff \a X is fully digitally convex.
+    /// The empty set and singletons are 0-convex. Lower-dimensional
+    /// hulls are counted in their saturated affine lattice. In rank two
+    /// the ordered hull and Pick's theorem give the count directly.
+    /// @return True iff X contains every lattice point of its convex hull.
     bool is0Convex( const PointRange& X ) const;
 
+    /// Row extrema preserve the hull. The comparison uses the full cardinality.
     /// @param X the packed lattice points.
     /// @return true if the lattice points of the convex hull are exactly @a X.
     /// @throws std::overflow_error if the cardinality of @a X cannot be represented by its size_type.
     bool is0Convex( const LatticeSet& X ) const;
 
+    /// @anchor dc_service_full_range
+    ///
     /// Tells if a given point range \a X is fully digitally
     /// convex. The test uses the morphological characterization of
     /// full convexity. It is slightly slower than testing full
@@ -448,10 +459,13 @@ namespace DGtal
     bool isFullyConvexFast( const PointRange& X ) const;
 
     /// Tests full convexity using the stars of the packed set and its convex hull.
+    /// Row extrema preserve the hull. The comparison uses the full cardinality.
     /// @param X the packed lattice points.
     /// @return true if @a X is fully digitally convex.
     bool isFullyConvexFast( const LatticeSet& X ) const;
 
+    /// @anchor dc_service_full_range_set
+    ///
     /// Tells if a given set of points Y is digitally fully subconvex to
     /// some lattice set \a Star_X, i.e. the cell cover of some set X
     /// represented by lattice points.
@@ -472,74 +486,41 @@ namespace DGtal
     bool isFullySubconvex( const LatticeSet& Y, const LatticeSet& StarX ) const;
 
 
-    /// Tells if the non-degenerated 3D triangle a,b,c is digitally
-    /// fully subconvex to some lattice set \a Star_X, i.e. the cell
-    /// cover of some set X represented by lattice points.
+    /// @anchor dc_service_full_triangle_set
     ///
-    /// @param a any 3D point (distinct from the two others)
-    /// @param b any 3D point (distinct from the two others)
-    /// @param c any 3D point (distinct from the two others)
-    ///
-    /// @param StarX any lattice set representing an open cubical complex.
-    /// @return 'true' iff  Y is digitally fully subconvex to X.
-    ///
-    /// @note This method is supposed to be faster than the others,
-    /// but is limited to 3D triangles.
+    /// Tests inclusion of the closed hull star in any dimension.
+    /// @param a First lattice point.
+    /// @param b Second lattice point.
+    /// @param c Third lattice point. Repetitions and collinearity are allowed.
+    /// @param StarX A lattice set representing an open cubical complex.
+    /// @return True exactly when StarX includes StarCvxH(a,b,c).
     bool isFullySubconvex( const Point& a, const Point& b, const Point& c,
 			   const LatticeSet& StarX ) const;
 
-    /// Tells if the non-degenerated 3D triangle a,b,c is
-    /// fully covered by some lattice set of cells \a cells.
+    /// @anchor dc_service_cover_triangle
     ///
-    /// @param a any 3D point (distinct from the two others)
-    /// @param b any 3D point (distinct from the two others)
-    /// @param c any 3D point (distinct from the two others)
-    ///
-    /// @param cells any lattice set representing a set of cells.
-    ///
-    /// @return 'true' iff `Cvxh({a,b,c})` is fully covered by \a cells,
-    /// i.e. all the cells intersected by the triangle belong to \a
-    /// cells.
-    ///
-    /// @note This method is limited to 3D triangles.
+    /// Returns whether cells includes the cover of the closed triangle a,b,c.
+    /// Valid in every dimension, including degenerate inputs.
     bool isFullyCovered( const Point& a, const Point& b, const Point& c,
 			 const LatticeSet& cells ) const;
 
-    /// Tells if the non-degenerated 3D segment a,b is
-    /// fully covered by some lattice set of cells \a cells.
+    /// @anchor dc_service_cover_segment
     ///
-    /// @param a any 3D point (distinct from the other)
-    /// @param b any 3D point (distinct from the other)
-    ///
-    /// @param cells any lattice set representing a set of cells.
-    ///
-    /// @return 'true' iff `Cvxh({a,b})` is fully covered by \a cells,
-    /// i.e. all the cells intersected by the triangle belong to \a
-    /// cells.
-    ///
-    /// @note This method is limited to 3D segments.
+    /// Returns whether cells includes the cover of the closed segment a,b.
+    /// Valid in every dimension, including degenerate inputs.
     bool isFullyCovered( const Point& a, const Point& b,
 			 const LatticeSet& cells ) const;
 
 
-    /// Tells if the non-degenerated 3D open triangle a,b,c (ie
-    /// without its edges and vertices) is digitally fully subconvex
-    /// to some lattice set \a Star_X, i.e. the cell cover of some set
-    /// X represented by lattice points.
-    ///
-    /// @param a any 3D point (distinct from the two others)
-    /// @param b any 3D point (distinct from the two others)
-    /// @param c any 3D point (distinct from the two others)
-    ///
-    /// @param StarX any lattice set representing an open cubical complex.
-    /// @return 'true' iff  Y is digitally fully subconvex to X.
-    ///
-    /// @note This method is supposed to be faster than the others,
-    /// but is limited to 3D open triangles.
+    /// @anchor dc_service_open_test
+    /// Tests whether StarX contains StarOpenTriangle(a,b,c) in any dimension.
+    /// Returns true for repeated or collinear vertices (empty open triangle).
     bool isOpenTriangleFullySubconvex( const Point& a, const Point& b, const Point& c,
 				       const LatticeSet& StarX ) const;
 
 
+    /// @anchor dc_service_k_segment
+    ///
     /// Tells if a given segment from \a a to \a b is digitally
     /// k-subconvex (i.e. k-tangent) to some cell cover \a C. The
     /// digital 0-subconvexity is the usual property \f$ Conv( P \cap
@@ -560,6 +541,8 @@ namespace DGtal
     bool isKSubconvex( const Point& a, const Point& b,
                        const CellGeometry& C, const Dimension k ) const;
 
+    /// @anchor dc_service_full_segment_geometry
+    ///
     /// Tells if a given segment from \a a to \a b is digitally fully
     /// subconvex (i.e. tangent) to some cell cover \a C. The digital
     /// 0-subconvexity is the usual property \f$ Conv( P \cap Z^d )
@@ -579,6 +562,8 @@ namespace DGtal
     bool isFullySubconvex( const Point& a, const Point& b,
                            const CellGeometry& C ) const;
 
+    /// @anchor dc_service_full_segment_set
+    ///
     /// Tells if a given segment from \a a to \a b is digitally fully
     /// subconvex (i.e. tangent) to some open complex \a StarX.
     ///
@@ -657,54 +642,66 @@ namespace DGtal
     LatticeSet StarCvxH( const LatticeSet& X,
                          Dimension axis = dimension ) const;
 
-    /// Builds the cell complex `Star(CvxH({a,b,c}))` for `a,b,c` a
-    /// non-degenerate 3D triangle, represented as a lattice set (stacked
-    /// row representation).
+    /// @anchor dc_service_star_point
     ///
-    /// @param a any 3D point (distinct from the two others)
-    /// @param b any 3D point (distinct from the two others)
-    /// @param c any 3D point (distinct from the two others)
-    ///
-    /// @param axis specifies the projection axis for the row
-    /// representation if below space dimension, otherwise chooses the
-    /// axis that minimizes memory/computations.
-    ///
-    /// @return the range of cells touching the triangle `abc`,
-    /// represented as a lattice set (cells are represented with
-    /// Khalimsky coordinates). If the triangle is degenerate (a,b,c
-    /// not distinct or aligned), then it returns an empty range of
-    /// cells.
-    ///
-    /// @note It is useful to specify an axis if you wish later to
-    /// compare or make operations with several lattice sets. They
-    /// must indeed have the same axis.
-    LatticeSet StarCvxH( const Point& a, const Point& b, const Point& c,
-                         Dimension axis = dimension ) const;
+    /// Direct scan in any dimension. Repeated and collinear points are allowed.
+    /// @param a Input lattice point.
+    /// @param axis Packing axis, or dimension to choose a longest direction.
+    /// @return Khalimsky cells whose closure meets the closed convex hull.
+    /// @throws std::overflow_error if a cell coordinate is out of range.
+    /// @see dgtal_triangle_cell_star
+    LatticeSet StarCvxH( const Point& a, Dimension axis = dimension ) const;
 
-    /// Builds the cell complex `Star(OpenTriangle({a,b,c}))` for
-    /// `a,b,c` the vertices of a non-degenerate open 3D triangle (ie
-    /// without edges or vertices), represented as a lattice set
-    /// (stacked row representation).
+    /// @anchor dc_service_star_segment
     ///
-    /// @param a any 3D point (distinct from the two others)
-    /// @param b any 3D point (distinct from the two others)
-    /// @param c any 3D point (distinct from the two others)
+    /// Direct scan in any dimension. Repeated and collinear points are allowed.
+    /// @param a Input lattice point.
+    /// @param b Input lattice point.
+    /// @param axis Packing axis, or dimension to choose a longest direction.
+    /// @return Khalimsky cells whose closure meets the closed convex hull.
+    /// @throws std::overflow_error if a cell coordinate is out of range.
+    /// @see dgtal_triangle_cell_star
+    LatticeSet StarCvxH( const Point& a, const Point& b, Dimension axis = dimension ) const;
+
+    /// @anchor dc_service_star_triangle
     ///
-    /// @param axis specifies the projection axis for the row
-    /// representation if below space dimension, otherwise chooses the
-    /// axis that minimizes memory/computations.
+    /// Direct scan in any dimension. Repeated and collinear points are allowed.
+    /// @param a Input lattice point.
+    /// @param b Input lattice point.
+    /// @param c Input lattice point.
+    /// @param axis Packing axis, or dimension to choose a longest direction.
+    /// @return Khalimsky cells whose closure meets the closed convex hull.
+    /// @throws std::overflow_error if a cell coordinate is out of range.
+    /// @see dgtal_triangle_cell_star
+    LatticeSet StarCvxH( const Point& a, const Point& b, const Point& c, Dimension axis = dimension ) const;
+
+    /// @anchor dc_service_open_triangle
     ///
-    /// @return the range of cells touching the open triangle `abc`,
-    /// represented as a lattice set (cells are represented with
-    /// Khalimsky coordinates). If the triangle is degenerate (a,b,c
-    /// not distinct or aligned), then it returns an empty range of
-    /// cells.
-    ///
-    /// @note It is useful to specify an axis if you wish later to
-    /// compare or make operations with several lattice sets. They
-    /// must indeed have the same axis.
+    /// Computes the star of the open triangle in any ambient dimension.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @param c Third lattice vertex.
+    /// @param axis Packing axis, or dimension for automatic selection.
+    /// @return Khalimsky cells whose closure meets the triangle with its
+    /// edges and vertices removed. Repeated or collinear inputs give the empty set.
+    /// @throws std::overflow_error if a required cell coordinate cannot be stored.
+    /// @see moduleHullCells
     LatticeSet StarOpenTriangle( const Point& a, const Point& b, const Point& c,
-				 Dimension axis = dimension ) const;
+                                 Dimension axis = dimension ) const;
+
+    /// @anchor dc_service_open_cover
+    ///
+    /// Computes the cover of the open triangle in any ambient dimension.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @param c Third lattice vertex.
+    /// @param axis Packing axis, or dimension for automatic selection.
+    /// @return Khalimsky cells whose relative interior meets the triangle with its
+    /// edges and vertices removed. Repeated or collinear inputs give the empty set.
+    /// @throws std::overflow_error if a required cell coordinate cannot be stored.
+    /// @see moduleHullCells
+    LatticeSet CoverOpenTriangle( const Point& a, const Point& b, const Point& c,
+                                 Dimension axis = dimension ) const;
 
 
     /// Computes the number of cells in Star(CvxH(X)) for X a digital set.
@@ -779,60 +776,40 @@ namespace DGtal
     /// vertices to the skeleton of the cells in \a C.
     PointRange ExtrSkel( const LatticeSet& C ) const;
 
-    /// Builds the cell complex `Cover(CvxH({a,b}))` for `a,b` a
-    /// non-degenerate 3D segment, represented as a lattice set
-    /// (stacked row representation). The cover of a Euclidean set X
-    /// is the set of grid cells that have a non-empty intersection
-    /// with X. It is always included in the star of X, which is the
-    /// of cells whose closure has a non-empty intersection with
-    /// X. However the cover of X is not necessarily closed or open.
+    /// @anchor dc_service_cells_point
     ///
-    /// @param a any 3D point (distinct from the other)
-    /// @param b any 3D point (distinct from the other)
-    ///
-    /// @param axis specifies the projection axis for the row
-    /// representation if below space dimension, otherwise chooses the
-    /// axis that minimizes memory/computations.
-    ///
-    /// @return the range of cells intersecting the segment `ab`,
-    /// represented as a lattice set (cells are represented with
-    /// Khalimsky coordinates). If the segment is degenerate (a,b
-    /// not distinct), then it returns an empty range of
-    /// cells.
-    ///
-    /// @note It is useful to specify an axis if you wish later to
-    /// compare or make operations with several lattice sets. They
-    /// must indeed have the same axis.
-    LatticeSet CoverCvxH( const Point& a, const Point& b,
-			  Dimension axis = dimension ) const;
+    /// Direct scan in any dimension. Repeated and collinear points are allowed.
+    /// @param a Input lattice point.
+    /// @param axis Packing axis, or dimension to choose a longest direction.
+    /// @return Khalimsky cells whose relative interior meets the closed convex hull.
+    /// @throws std::overflow_error if a cell coordinate is out of range.
+    /// @see dgtal_triangle_cell_star
+    LatticeSet CoverCvxH( const Point& a, Dimension axis = dimension ) const;
 
-    /// Builds the cell complex `Cover(CvxH({a,b,c}))` for `a,b,c` a
-    /// non-degenerate 3D triangle, represented as a lattice set
-    /// (stacked row representation). The cover of a Euclidean set X
-    /// is the set of grid cells that have a non-empty intersection
-    /// with X. It is always included in the star of X, which is the
-    /// of cells whose closure has a non-empty intersection with
-    /// X. However the cover of X is not necessarily closed or open.
+    /// @anchor dc_service_cells_segment
     ///
-    /// @param a any 3D point (distinct from the two others)
-    /// @param b any 3D point (distinct from the two others)
-    /// @param c any 3D point (distinct from the two others)
+    /// Direct scan in any dimension. Repeated and collinear points are allowed.
+    /// @param a Input lattice point.
+    /// @param b Input lattice point.
+    /// @param axis Packing axis, or dimension to choose a longest direction.
+    /// @return Khalimsky cells whose relative interior meets the closed convex hull.
+    /// @throws std::overflow_error if a cell coordinate is out of range.
+    /// @see dgtal_triangle_cell_star
+    LatticeSet CoverCvxH( const Point& a, const Point& b, Dimension axis = dimension ) const;
+
+    /// @anchor dc_service_cells_triangle
     ///
-    /// @param axis specifies the projection axis for the row
-    /// representation if below space dimension, otherwise chooses the
-    /// axis that minimizes memory/computations.
-    ///
-    /// @return the range of cells intersecting the triangle `abc`,
-    /// represented as a lattice set (cells are represented with
-    /// Khalimsky coordinates). If the triangle is degenerate (a,b,c
-    /// not distinct or aligned), then it returns an empty range of
-    /// cells.
-    ///
-    /// @note It is useful to specify an axis if you wish later to
-    /// compare or make operations with several lattice sets. They
-    /// must indeed have the same axis.
-    LatticeSet CoverCvxH( const Point& a, const Point& b, const Point& c,
-			  Dimension axis = dimension ) const;
+    /// Direct scan in any dimension. Repeated and collinear points are allowed.
+    /// @param a Input lattice point.
+    /// @param b Input lattice point.
+    /// @param c Input lattice point.
+    /// @param axis Packing axis, or dimension to choose a longest direction.
+    /// @return Khalimsky cells whose relative interior meets the closed convex hull.
+    /// @throws std::overflow_error if a cell coordinate is out of range.
+    /// @see dgtal_triangle_cell_star
+    LatticeSet CoverCvxH( const Point& a, const Point& b, const Point& c, Dimension axis = dimension ) const;
+
+
 
 
     /// Builds the lattice set (stacked row representation) associated
@@ -1015,6 +992,8 @@ namespace DGtal
     /// dimensions stored in \a C.
     bool isFullySubconvex( const LatticePolytope& P, const CellGeometry& C ) const;
 
+    /// @anchor dc_service_full_polytope_set
+    ///
     /// Tells if a given polytope \a P is digitally fully subconvex to
     /// some lattice set \a Star_X, i.e. the cell cover of some set X
     /// represented by lattice points.
@@ -1118,7 +1097,7 @@ namespace DGtal
     /// when 'true' performs convex hull computations with arbitrary
     /// precision integer (if available), otherwise chooses a
     /// compromise between speed and precision (int64_t).
-    bool mySafe;
+    bool mySafe = false;
 
     /// The number of iterations of the last FullyConvexEnvelope operation.
     mutable Size myDepthLastFCE;
@@ -1180,7 +1159,6 @@ namespace DGtal
     /// represented as a lattice set (cells are represented with
     /// Khalimsky coordinates).
     ///
-    /// @note Used by CoverCvxH.
     ///
     /// @note It is useful to specify an axis if you wish later to
     /// compare or make operations with several lattice sets. They

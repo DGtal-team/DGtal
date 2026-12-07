@@ -11,6 +11,7 @@ set(DGTAL_TESTS_VOLUMES_SRC
   testDigitalConvexity
   testHullFacetSelection
   testPConvexity
+  testTriangleCellStar
   testConvexityHelper
   testFullConvexity
   testEhrhartPolynomial

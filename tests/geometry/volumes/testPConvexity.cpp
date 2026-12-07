@@ -230,3 +230,110 @@ SCENARIO( "DigitalConvexity< Z3 > fully convex and p-convex tetrahedra", "[p_con
     }
   }
 }
+
+TEST_CASE("Zero convexity counts in the saturated affine lattice", "[p_convexity][rank]")
+{
+  using S = SpaceND<4,int>;
+  using P = S::Point;
+  using Points = std::vector<P>;
+  using DC = DigitalConvexity<KhalimskySpaceND<4,int>>;
+  for (bool safe : {false,true})
+    {
+      PConvexity<S> pc(safe);
+      DC dc(P::diagonal(-20),P::diagonal(20),safe);
+      const auto verify = [&](const Points& x, std::size_t count) {
+        const bool expected = x.size()==count;
+        CHECK(pc.is0Convex(x)==expected);
+        CHECK(dc.is0Convex(x)==expected);
+        CHECK(pc.convexityMeasure(x)==(count ? double(x.size())/count : 1.0));
+        for (Dimension axis=0;axis<4;++axis)
+          CHECK(dc.is0Convex(dc.toLatticeSet(x,axis))==expected);
+      };
+      const P o{4,-3,5,7}, u{2,1,0,0}, v{0,1,2,0}, mid{1,1,1,0};
+      verify({},0);
+      verify({o},1);
+      verify({o,o+u},2);
+      // Primitive in the ambient lattice, but its x projection has a gap.
+      CHECK_FALSE(pc.isPConvex({o,o+u}));
+      CHECK(pc.fullConvexityMeasure({o,o+u})<1.0);
+      verify({o,o+2*u},3);
+      verify({o,o+u,o+2*u},3);
+      // The midpoint belongs to the saturated lattice but not to Zu+Zv.
+      verify({o,o+u,o+v},4);
+      verify({o,o+u,o+v,o+mid},4);
+      Points box;
+      for (int x=0;x<5;++x)
+        for (int y=0;y<5;++y)
+          for (int z=0;z<5;++z)
+            box.emplace_back(x,y,z,3+x-y+z);
+      verify(box,125);
+      box.erase(box.begin()+62);
+      verify(box,125);
+    }
+}
+
+TEST_CASE("Intervals and large primitive segments avoid coordinate overflow", "[p_convexity][rank]")
+{
+  using S = SpaceND<1,int>;
+  PConvexity<S> line;
+  const int lo=std::numeric_limits<int>::lowest(), hi=std::numeric_limits<int>::max();
+  std::vector<S::Point> ends(2);
+  ends[0][0]=lo;
+  ends[1][0]=hi;
+  CHECK_FALSE(line.is0Convex(ends));
+  CHECK(line.convexityMeasure(ends)==2.0/(double(hi)-double(lo)+1.0));
+  PConvexity<SpaceND<3,int>> spatial;
+  CHECK(spatial.is0Convex({{lo,0,0},{hi,1,0}}));
+  CHECK_FALSE(spatial.is0Convex({{lo,0,0},{hi,0,0}}));
+  // The translated width exceeds int. The triangle has a long base and
+  // exactly one additional lattice point on the next row.
+  const std::vector<SpaceND<3,int>::Point> triangle{{lo,0,1},{hi,0,1},{lo,1,1}};
+  CHECK_FALSE(spatial.is0Convex(triangle));
+  CHECK(spatial.convexityMeasure(triangle)==3.0/(double(hi)-double(lo)+2.0));
+}
+
+TEST_CASE("All subsets of a planar three by three grid agree with polytope counting",
+          "[p_convexity][rank]")
+{
+  using S = SpaceND<2,int>;
+  using P = S::Point;
+  DigitalConvexity<KhalimskySpaceND<2,int>> dc(P(-2,-2),P(2,2));
+  PConvexity<S> pc;
+  for (unsigned mask=0;mask<512;++mask)
+    {
+      std::vector<P> x;
+      for (int i=0;i<9;++i)
+        if (mask & (1u<<i)) x.emplace_back(i%3-1,i/3-1);
+      const auto n=x.empty() ? 0 : dc.makePolytope(x).count();
+      CHECK(pc.is0Convex(x)==(n==x.size()));
+      CHECK(dc.is0Convex(x)==(n==x.size()));
+      CHECK(pc.convexityMeasure(x)==(n ? double(x.size())/n : 1.0));
+      for (Dimension a=0;a<2;++a)
+        CHECK(dc.is0Convex(dc.toLatticeSet(x,a))==(n==x.size()));
+    }
+}
+
+TEST_CASE("Packed 3D rows retain holes in the cardinality test",
+          "[p_convexity][rank][intervals]")
+{
+  using DC = DigitalConvexity<KhalimskySpaceND<3,int>>;
+  using P = DC::Point;
+  const DC dc(P::diagonal(-10),P::diagonal(10));
+  const PConvexity<SpaceND<3,int>> pc;
+  for (bool planar : {false,true})
+    {
+      std::vector<P> x;
+      for (int i=-2;i<=2;++i)
+        for (int j=-2;j<=2;++j)
+          for (int k=-2;k<=2;++k)
+            if (!planar || k==0) x.emplace_back(i,j,k);
+      for (bool filled : {true,false})
+        {
+          if (!filled) x.erase(x.begin()+x.size()/2);
+          CHECK(dc.is0Convex(x)==filled);
+          CHECK(pc.is0Convex(x)==filled);
+          for (Dimension axis=0;axis<3;++axis)
+            CHECK(dc.is0Convex(dc.toLatticeSet(x,axis))==filled);
+        }
+    }
+}

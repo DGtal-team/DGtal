@@ -2,23 +2,9 @@ namespace DGtal {
 /**
 @page moduleQuickHullDeveloper QuickHull implementation and performance
 
-@writers Jacques-Olivier Lachaud
-
-@since 2.2
-
-Part of the \ref packageGeometry.
-
-This part of the manual describes the DGtal implementation of the
-famous "QuickHull" algorithm by Barber et al. \cite barber1996 , and
-the different optimizations made in DGtal both in low (2D and 3D) and
-high dimension (starting from 5D). It also compares the performance of
-DGtal convex hull algorithms with CGAL convex hull algorithms.
-
-For using QuickHull and convex hull DGtal services (public API and
-algorithm selection), see @ref moduleQuickHull.
+For the public API and algorithm selection see @ref moduleQuickHull.
 
 [TOC]
-
 
 @section qh_cone Updating the horizon and cone
 
@@ -90,6 +76,50 @@ Neither is enabled. See cone/benchmarkCone.md for the full experiment.
 | 5D box 2 | 1.03 | 1.07 | 1.31 | 1.00 |
 | 6D cloud 80 | 1.04 | 1.28 | 1.27 | 1.01 |
 | 6D ball 2 | 1.08 | 1.08 | 1.75 | 0.96 |
+
+@section qh_intrinsic Generic hulls by affine dimension
+
+GenericLatticeConvexHull dispatches after the saturated projection.
+It shares LatticeConvexHullBySlices with ConvexityHelper, avoiding a
+circular dependency. In rank two, consecutive cycle vertices give the
+edges. Reverse each pair to match QuickHull's outward normal convention.
+Build the supporting inequalities on demand for counting or ambient
+export. In rank three a slice vertex need not be globally extreme.
+Run QuickHull once on all candidates. If the selector skips reduction,
+reuse the known simplex on the deduplicated input as before.
+
+For both optimized paths index just the final vertices and scan projected
+inputs until each has a representative. This preserves the first occurrence
+of each extreme point, with expected linear recovery time for native integer
+coordinates. Other integer models use an ordered map. All projected inputs
+remain available, including duplicates. Saturation preserves relative
+lattice counts even for an oblique affine span.
+
+The following experiment times the entire compute call, including rank
+detection, projection, facets and original indices. Counting and ambient
+export are excluded. Compare the previous generic implementation using
+direct QuickHull at every rank above one with intrinsic selection, keeping
+the same QuickHull kernel. Inputs are shuffled filled squares or cubes,
+embedded as integer affine graphs for reduced rank. Each entry is the
+median over seeds 17, 41 and 73 of seven calls after warm-up on one
+AMD EPYC 9V74 logical CPU with GCC 14.2 and C++20 at -O3. Speedup is the
+ratio of medians. These boxes favor line reduction. Projection and index
+recovery can account for much of the remaining cost in reduced rank.
+See benchmarkGenericRank.cpp and benchmarkGenericRank.csv in
+tests/benchmarks/geometry/tools.
+
+| Ambient | Rank | N | Before (ms) | After (ms) | Speedup |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 2 | 256 | 0.01589 | **0.002504** | 6.35x |
+| 3 | 2 | 256 | 0.02425 | **0.01204** | 2.01x |
+| 4 | 2 | 256 | 0.02563 | **0.01274** | 2.01x |
+| 2 | 2 | 25600 | 2.956 | **0.1779** | 16.62x |
+| 3 | 2 | 25600 | 4.126 | **1.567** | 2.63x |
+| 4 | 2 | 25600 | 4.338 | **1.651** | 2.63x |
+| 3 | 3 | 216 | 0.04333 | **0.02355** | 1.84x |
+| 4 | 3 | 216 | 0.05444 | **0.04019** | 1.35x |
+| 3 | 3 | 27000 | 4.881 | **0.4014** | 12.16x |
+| 4 | 3 | 27000 | 6.48 | **3.227** | 2.01x |
 
 @section dgtal_quickhull_cgal Comparing equivalent hull outputs with CGAL
 

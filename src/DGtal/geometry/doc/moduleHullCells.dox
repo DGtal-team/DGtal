@@ -1,0 +1,307 @@
+namespace DGtal {
+/**
+@page moduleHullCells Computing cell stars and covers by coordinate projection
+
+Companion to @ref moduleDigitalConvexity, in particular @ref dgtal_triangle_cell_star.
+
+How can a triangle in dimension ten be scanned using only scalar bounds,
+planar edge normals and three-dimensional cross products? The key is
+that all coordinate constraints act on the same two-dimensional triangle.
+Helly's theorem explains the dimension bound. Support inequalities turn
+that bound into an algorithm that writes entire rows of cells.
+
+[TOC]
+
+@section hc_statement A common intersection test
+
+Let T be the closed convex hull of one, two or three lattice points.
+A Khalimsky cell with index q is a product of factors. An even index
+\f$q_i=2m\f$ denotes the singleton \f$\{m\}\f$. For an odd index
+\f$q_i=2m+1\f$, use the following interval.
+
+Operation | Odd factor | Membership test
+--------- | ---------- | ---------------
+DigitalConvexity::StarCvxH | \f$[m,m+1]\f$ | The closure of the cell meets T.
+DigitalConvexity::CoverCvxH | \f$(m,m+1)\f$ | The cell itself meets T.
+
+Write \f$B=\prod_i I_i\f$ for the resulting product. In both cases
+we seek precisely the indices for which \f$T\cap B\ne\varnothing\f$.
+The preceding operations retain the boundary of T. For three vertices
+there is a second, independent choice. Replace T by the open triangle
+\f$T^\circ\f$, consisting of points with three positive barycentric
+coordinates when the vertices are affinely independent. By convention
+it is empty for repeated or collinear vertices. The implementation
+checks independence using widened two-by-two minors before scanning.
+
+Operation | Input | Cell factors
+--------- | ----- | ------------
+@ref dc_service_open_triangle "StarOpenTriangle" | Open triangle | Closed
+@ref dc_service_open_cover "CoverOpenTriangle" | Open triangle | Relatively open
+
+The same projection proof applies directly to a nonempty open triangle.
+Opening the triangle changes which support bounds can attain equality.
+
+@section hc_helly Why projections onto at most three axes suffice
+
+**Proposition.** Let T be any nonempty convex subset of
+\f$\mathbb R^d\f$ of affine dimension r. Set \f$m=\min(d,r+1)\f$
+and let \f$\pi_J\f$ retain the coordinates indexed by J. Then
+\f[
+ T\cap B\ne\varnothing
+ \quad\Longleftrightarrow\quad
+ \pi_J(T)\cap\pi_J(B)\ne\varnothing
+ \quad\text{for every } J \text{ with } |J|=m.
+\f]
+
+**Proof.** Inside the affine hull of T define the d convex sets
+\f$K_i=\{p\in T:p_i\in I_i\}\f$. Since B is a product,
+\f[
+ \pi_J(T)\cap\pi_J(B)\ne\varnothing
+ \quad\Longleftrightarrow\quad
+ \bigcap_{i\in J} K_i\ne\varnothing.
+\f]
+Indeed, a common projected point lifts to a point of T satisfying
+exactly the required list of constraints, possibly others as well.
+The lift may depend on J. The forward implication of the proposition
+is immediate by projection. Conversely, if \f$m=d\f$ we already
+have a common point. Otherwise every subfamily of size \f$r+1\f$
+intersects. The finite Helly theorem in the r-dimensional affine hull
+gives a point common to all d sets. This point belongs to T and B.
+The finite theorem allows open, closed and lower-dimensional convex
+sets, so the argument applies to both operations.
+
+For a point, a segment and a triangle the respective bounds are one,
+two and three axes. The bound concerns the size of each coordinate
+subset. A triangle in dimension five can require checking all ten
+triples. The same proof applies at every intermediate stage of a scan
+by retaining only the coordinates already visited.
+
+@section hc_sharp Why all pairwise tests can succeed incorrectly
+
+Take the triangle with vertices \f$(4,0,0),(0,4,0),(0,0,4)\f$
+and the unit cube at the origin. The drawing uses the plane of T.
+The three strips on the left are the sets \f$K_x,K_y,K_z\f$ for the
+closed cube. Each green region on the right satisfies two constraints.
+
+@image html hullHelly.png "" width=95%
+@image latex hullHelly.pdf "" width=0.95\linewidth
+
+For example, \f$(1/2,1/2,3)\f$ witnesses the xy test even for the
+open cube. Permutations witness the other two tests. Yet every point
+of T has coordinate sum four, whereas every point of the closed cube
+has sum at most three. Thus the triple is essential for both operations.
+
+@section hc_cuts From projections to integer inequalities
+
+The following excerpts come from DGtal::detail::TriangleCellStar in
+TriangleCellStar.h. The direct overloads in DigitalConvexity.ih pass
+the input count N and two independent flags, Cover and OpenHull.
+The implementation builds inequalities once and reuses them across rows.
+
+Let \f$r_i=|q_i|\bmod 2\f$. In doubled coordinates the closed test
+is membership of q in the Minkowski sum of \f$2T\f$ and the symmetric
+box with radii \f$r_i\f$. With \f$h_T(n)=\max_{p\in T} n\cdot p\f$,
+each supporting direction gives
+\f[
+ n\cdot q\le 2h_T(n)+\sum_i r_i|n_i|.
+\f]
+
+Helly tells us which projections to inspect. To find the necessary
+directions within each projection, first give every box factor positive
+width. An exposed face of the sum is the sum of the exposed faces.
+In a projection of dimension p, a normal with s nonzero components
+exposes a box face of dimension \f$p-s\f$. A facet has dimension
+\f$p-1\f$, so the exposed part of T must contribute at least
+\f$s-1\f$ independent directions on those s coordinates.
+
+- One coordinate gives the minimum and maximum stored in lo and hi.
+- Two coordinates require a projected edge. Its perpendicular gives
+  the normal. The third vertex selects the outward sign. Both signs
+  are retained if the projection is collinear.
+- Three coordinates require a projected triangle of rank two. Its
+  plane normal gives two opposite bounds. In the cube example the
+  direction \f$(-1,-1,-1)\f$ rejects the cube immediately.
+
+These candidates are independent of the positive widths. Letting any
+subset of widths decrease to zero preserves sufficiency. A point passing
+the limiting inequalities belongs to every enlarged sum and hence to
+their intersection, the limiting sum by compactness.
+
+@subsection hc_edges Projected edges and plane normals
+
+The current axis is k. Earlier axes are i and j. Here is the planar
+test. For two inputs the caller repeats a as c, so the two signs are
+generated by a single call. For one input the entire loop is skipped.
+
+@code{.cpp}
+auto edge = [&](const Point& p, const Point& q, const Point& other) {
+  const Wide u = Wide(q[k])-Wide(p[k]), w = Wide(p[i])-Wide(q[i]);
+  if ( u==0 || w==0 ) return; // zero or already an axial bound
+  const Wide side = u*(Wide(other[i])-Wide(p[i]))
+                  + w*(Wide(other[k])-Wide(p[k]));
+  if ( side<=0 ) add(i,i,u,0,w,p,side!=0);
+  if ( side>=0 ) add(i,i,-u,0,-w,p,side!=0);
+};
+// Only a genuine supporting edge excludes equality for
+// the open hull. Projected plane normals are constant.
+edge(a,b,c);
+if constexpr (N==2) continue;
+edge(b,c,a);
+edge(c,a,b);
+@endcode
+
+For a triple of axes, the three minors form the cross product of the
+projected edge vectors. A zero component reduces the support to a case
+already handled. This also explains why collinear triples need no
+special numerical tolerance.
+
+@code{.cpp}
+auto minor = [&](Dimension x, Dimension y) -> Wide {
+  return (Wide(b[x])-Wide(a[x]))*(Wide(c[y])-Wide(a[y]))
+       - (Wide(b[y])-Wide(a[y]))*(Wide(c[x])-Wide(a[x]));
+};
+const Wide u=minor(j,k), v=minor(k,i), w=minor(i,j);
+if ( u==0 || v==0 || w==0 ) continue; // smaller support
+add(i,j,u,v,w,a);
+add(i,j,-u,-v,-w,a);
+@endcode
+
+The helper below records the cut at depth t, where its last nonzero
+coordinate becomes available. The point p attains the support.
+The stored bound anticipates an odd current coordinate by adding
+the radius contribution of w.
+
+@code{.cpp}
+auto add = [&](Dimension i, Dimension j, Wide u, Wide v, Wide w, const Point& p, bool varies=false) {
+  const Wide h = u*Wide(p[i])+v*Wide(p[j])+w*Wide(p[k]);
+  cuts[t].push_back({i,j,u,v,w,2*h+magnitude(w),OpenHull && varies});
+};
+@endcode
+
+There are at most \f$2d+6{d\choose 2}+2{d\choose 3}\f$ bounds.
+No projected polytope has to be stored. Each cut is applied only at
+its own depth, with at most quadratically many cuts at a given depth.
+
+@section hc_open When equality must be excluded
+
+First keep T closed. For the cover, shrink every positive radius to
+\f$1-\varepsilon\f$ for a common sufficiently small positive
+\f$\varepsilon\f$. Any witness in the open factors has positive
+slack in all of them, and conversely any witness after shrinking is
+admissible. The finite list of normals stays valid. Consequently a
+bound must be strict precisely when
+\f$\sum_i r_i|n_i|>0\f$. If all such bounds have slack, their
+finiteness guarantees a single sufficiently small shrinkage.
+
+@subsection hc_open_hull Opening the triangle independently
+
+Let g be the centroid. The nested closed triangles
+\f$T_\delta=(1-\delta)T+\delta g\f$, for
+\f$0<\delta<1\f$, exhaust the open triangle as \f$\delta\to0\f$.
+They have the same candidate normals and their support functions satisfy
+\f[
+ h_{T_\delta}(n)=h_T(n)-\delta\big(h_T(n)-n\cdot g\big).
+\f]
+The loss is positive exactly when the three vertex values are not all
+equal. Shrink the triangle and the open cell factors simultaneously.
+Since there are finitely many inequalities, all positive slacks can
+accommodate sufficiently small shrinkages. Conversely any witness in
+the required intersection survives sufficiently small shrinkages.
+
+Thus equality is forbidden if either active opening decreases the
+support. The code implements this logical OR by subtracting **one**
+from the doubled integral bound, even when both conditions hold.
+
+- Along a varying axis the extreme coordinates are unattained. The first
+  and last possible Khalimsky indices become twice the minimum plus one
+  and twice the maximum minus one. Constant axes keep their usual bounds.
+- For a projected edge, the already computed side test detects variation.
+  The flag strictHull records this once per cut.
+- For a projected plane normal all vertex values agree. The triangle
+  contributes no strictness, although an open cell factor can still do so.
+
+For odd candidates the current coefficient w is nonzero, so Cover
+always excludes equality. For even candidates the code removes the
+anticipated radius and examines earlier odd coordinates.
+
+@code{.cpp}
+Wide first=lo[k], last=hi[k], evenLo=first, evenHi=last;
+for ( const auto& h : cuts[t] )
+  {
+    Wide rhs = h.bound-h.u*Wide(q[h.i])-h.v*Wide(q[h.j]);
+    if ( q[h.i]%2!=0 ) rhs += magnitude(h.u);
+    if ( q[h.j]%2!=0 ) rhs += magnitude(h.v);
+    auto restrictRange = [&](Wide bound, Wide& l, Wide& r) {
+      if (h.w>0) r=std::min(r,floorDiv(bound,h.w));
+      else l=std::max(l,Wide(-floorDiv(bound,-h.w)));
+    };
+    // Equality requires both supports to be attained. Even if
+    // both are unattained, subtract just one from the integer bound.
+    // Integer arithmetic turns strictness into subtraction of one.
+    restrictRange(rhs-int(Cover || (OpenHull && h.strictHull)),first,last);
+    if constexpr (Cover)
+      {
+        const bool strict=(OpenHull && h.strictHull)
+                       || (h.u!=0 && q[h.i]%2!=0)
+                       || (h.v!=0 && q[h.j]%2!=0);
+        restrictRange(rhs-magnitude(h.w)-int(strict),evenLo,evenHi);
+        if (first>last && evenLo>evenHi) return;
+      }
+    else if (first>last) return;
+  }
+@endcode
+
+@section hc_rows Why a whole row fits in one interval
+
+Fix the earlier cell factors. Their intersection with T is convex,
+so its projection onto the next axis is an interval, possibly empty,
+half-open or a singleton. The cells it meets have consecutive indices.
+For the star, any touched even cell also touches both adjacent closed
+intervals, so the extreme indices are odd. For the cover either parity
+can occur at either end.
+
+@image html hullRow.png "" width=95%
+@image latex hullRow.pdf "" width=0.95\linewidth
+
+In the example the two outer odd cells meet the projected segment
+only through their endpoints. The cover excludes both. The following
+code rounds the bounds to their respective parities, merges nonempty
+ranges and writes the last axis directly into a LatticeSetByIntervals.
+
+@code{.cpp}
+if ( first%2==0 ) ++first;
+if ( last%2==0 ) --last;
+if constexpr (Cover)
+  {
+    if (evenLo%2!=0) ++evenLo;
+    if (evenHi%2!=0) --evenHi;
+    if (evenLo<=evenHi)
+      {
+        if (first>last) { first=evenLo; last=evenHi; }
+        else { first=std::min(first,evenLo); last=std::max(last,evenHi); }
+      }
+  }
+if ( first>last ) return;
+if ( t+1==D )
+  {
+    typename Set::Intervals row;
+    row.insert(static_cast<Integer>(first),static_cast<Integer>(last));
+    result.setRow(q,std::move(row));
+    return;
+  }
+for ( Wide x=first; x<=last; ++x )
+  {
+    q[k]=static_cast<Integer>(x);
+    self(self,t+1);
+  }
+@endcode
+
+The default packing axis is a longest direction. Shorter directions
+are visited first. Packing avoids enumerating each cell of the last
+interval. The number of feasible prefixes can still grow exponentially
+with ambient dimension, even for the star of a single point.
+
+@see @ref dgtal_triangle_cell_star for timings and the independent
+barycentric feasibility test in testTriangleCellStar.cpp.
+*/
+}

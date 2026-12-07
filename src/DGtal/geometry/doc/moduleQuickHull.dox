@@ -14,13 +14,12 @@ namespace DGtal {
 
 Part of the \ref packageGeometry.
 
-This part of the manual describes fast convex hull algorithms in DGtal
-(e.g. the DGtal implementation of the famous "QuickHull" algorithm by
-Barber et al. \cite barber1996 ), and how to use them to compute convex
-hulls and Delaunay convex cell decompositions.
+This part of the manual describes the DGtal implementation of the
+famous "QuickHull" algorithm by Barber et al. \cite barber1996 , and
+how to use it to compute convex hulls and Delaunay convex cell
+decompositions.
 
-For implementation details and measurements with respect to other
-geometric libraries, see @subpage moduleQuickHullDeveloper.
+For implementation details and measurements see @subpage moduleQuickHullDeveloper.
 
 [TOC]
 
@@ -39,16 +38,7 @@ exampleGenericLatticeConvexHull4D.cpp
 @note Since version 2.0, QuickHull detects the affine dimension of
 input sets of points exactly. You may also use class
 GenericLatticeConvexHull to compute the convex hull of non full
-dimensional sets. See  \ref dgtal_quickhull_sec4 .
-
-@note Since version 2.2, Quickhull has been optimized to avoid
-redundant computations especially in higher dimensions (4D and
-more). Furthermore, convex hull methods in ConvexityHelper have
-built-in tests to choose the best algorithm to compute a convex hull
-in 2D and 3D, e.g. radix-sort and chaining in 2d and by slices in
-3d. Speed-up of factor 10-20 in 2D and factor 2 in 3D are achieved,
-see \ref dgtal_quickhull_cgal_planar and \ref
-dgtal_quickhull_spatial_times .
+dimensional sets. See  \ref dgtal_quickhull_sec4
 
 @section dgtal_quickhull_sec1 The QuickHull convex hull algorithm
 
@@ -346,9 +336,9 @@ simplex when handing the input to GenericLatticeConvexHull. The
 overload of GenericLatticeConvexHull::compute that takes simplex
 indices expects them in the supplied input range. Use
 QuickHull::comp2input when translating from processed indices back to
-the original input. The reduced hull remaps the simplex again after
-projecting and invokes QuickHull::setInitialSimplex with the resulting
-processed-point indices.
+the original input. The simplex determines the affine span. The direct path also reuses
+it for QuickHull initialization. Slice reduction can discard some of
+its points, so the reduced candidate hull chooses its own simplex.
 
 @section dgtal_quickhull_sec3 Use ConvexityHelper as a shortcut
 
@@ -615,6 +605,24 @@ specify the ambient dimension, the coordinate type for input and
 output points, and the integer type used for internal computations.
 Call GenericLatticeConvexHull::compute with the input points before
 using the hull or counting its lattice points.
+
+Algorithm selection uses the **affine dimension** of the input. For
+reduced rank, first express all points in a saturated lattice basis.
+The widths used by the selection rules are measured in these coordinates.
+
+| Affine dimension | Computation |
+| --- | --- |
+| Empty, zero or one | Dedicated empty, singleton and segment cases |
+| Two | Andrew's planar scan, with the same line reduction and sorting choices as ConvexityHelper |
+| Three | Automatic slice selection followed by QuickHull, or direct QuickHull |
+| Four or more | Direct QuickHull |
+
+For example, a planar set in 4D uses the planar scan. Its edges are
+computed in two coordinates and its vertices are returned in the
+original four coordinates. Vertex order may change. Use vertex2point
+to recover original indices. Counting still uses the saturated lattice.
+ConvexityHelper benefits from these paths when it delegates reduced
+hulls to GenericLatticeConvexHull. See @ref qh_intrinsic for timings.
 
 Its use is quite simple. The following example draws at random 100000
 sets of 3-9 points in 3D, and computes the proportions of the affine

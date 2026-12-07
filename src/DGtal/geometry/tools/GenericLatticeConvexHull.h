@@ -42,6 +42,11 @@
 // Inclusions
 #include <iostream>
 #include <limits>
+#include <map>
+#include <type_traits>
+#include <unordered_map>
+#include "DGtal/kernel/PointHashFunctions.h"
+#include "DGtal/geometry/tools/LatticeConvexHullBySlices.h"
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -117,24 +122,8 @@ namespace DGtal
         auto& facets    = ptr_gen_qhull->facets;
         ptr_gen_qhull->projectForHull( proj_points, I );
 
-        // Affine projection preserves independence. Remap the known
-        // simplex because QuickHull deduplicates and sorts its input.
-        typename QHull::IndexRange simplex;
-        if ( hull.setInput( proj_points, true ) )
-          for ( const auto index : I ) simplex.push_back( hull.input2comp[index] );
-        if ( simplex.empty() || ! hull.setInitialSimplex( simplex )
-             || ! hull.computeConvexHull( QHull::Status::VerticesCompleted ) )
-          {
-            trace.error() << "[GenericLatticeConvexHullComputers::compute]"
-                          << " Error in quick hull computation.\n"
-                          << "qhull=" << hull << "\n";
-            return false;
-          }
-        // Copy back the hull using indices into the original input.
         const auto& points = ptr_gen_qhull->points;
-        hull.getVertex2Point( v2p );
-        hull.getFacetVertices( facets );
-        for ( auto& i : v2p ) i = hull.comp2input[i];
+        if ( ! computeProjected( I, v2p, facets ) ) return false;
         positions.resize( v2p.size() );
         for ( Size i = 0; i < positions.size(); i++ )
           positions[ i ] = points[ v2p[ i ] ];
@@ -149,6 +138,86 @@ namespace DGtal
         return true;
       }
 
+      /// Recover original indices after sorting, removing duplicates or
+      /// slicing. Saturated projection is injective on the affine span.
+      /// Index only extreme points and retain the first input occurrence.
+      bool recoverIndices( const std::vector<Point>& vertices, std::vector<Size>& indices ) const
+      {
+        // Native coordinates have a point hash. Keep the ordered fallback
+        // for integer models without hashing support.
+        using Lookup = std::conditional_t<std::is_integral_v<Integer>,
+                                           std::unordered_map<Point,Size>,
+                                           std::map<Point,Size>>;
+        Lookup pending;
+        indices.resize( vertices.size() );
+        for ( Size i = 0; i < vertices.size(); ++i ) pending.emplace( vertices[i], i );
+        for ( Size i = 0; i < proj_points.size() && !pending.empty(); ++i )
+          {
+            const auto it = pending.find( proj_points[i] );
+            if ( it == pending.end() ) continue;
+            indices[it->second] = i;
+            pending.erase(it);
+          }
+        return pending.empty();
+      }
+
+      /// Select by intrinsic dimension, after projection. Use the same
+      /// primitives as ConvexityHelper without depending on that class.
+      bool computeProjected( const std::vector<Size>& I, std::vector<Size>& indices,
+                             std::vector<std::vector<Size>>& faces )
+      {
+        using Slices = LatticeConvexHullBySlices<Point>;
+        if constexpr ( dimension == 2 )
+          {
+            const auto cycle = Slices::planar(proj_points);
+            const Size n = cycle.size();
+            if ( n < 3 || !recoverIndices(cycle,indices) ) return false;
+            faces.resize(n);
+            // Andrew returns counterclockwise order. QuickHull orients
+            // each edge with its left normal pointing outwards.
+            for ( Size i = 0; i < n; ++i ) faces[i] = { (i+1)%n, i };
+            return true;
+          }
+        if constexpr ( dimension == 3 )
+          if ( auto candidates = Slices::spatial(proj_points) )
+            {
+              // A supplied simplex may include discarded interior points.
+              // The slice cycles are distinct and preserve affine rank.
+              if ( !hull.setInput(*candidates,false)
+                   || !hull.computeConvexHull(QHull::Status::VerticesCompleted) ) return false;
+              std::vector<Point> vertices;
+              hull.getVertexPositions(vertices);
+              return hull.getFacetVertices(faces) && recoverIndices(vertices,indices);
+            }
+        // Direct path. Reuse the supplied simplex after deduplication.
+        if ( !hull.setInput(proj_points,true) ) return false;
+        typename QHull::IndexRange simplex;
+        for ( auto i : I ) simplex.push_back(hull.input2comp[i]);
+        if ( !hull.setInitialSimplex(simplex)
+             || !hull.computeConvexHull(QHull::Status::VerticesCompleted) ) return false;
+        hull.getVertex2Point(indices);
+        for ( auto& i : indices ) i = hull.comp2input[i];
+        return hull.getFacetVertices(faces);
+      }
+
+      /// Construct planar supports lazily in intrinsic coordinates.
+      /// The same equations serve counting and lifting to ambient space.
+      bool facetHalfSpaces( std::vector<typename QHull::HalfSpace>& planes )
+      {
+        if constexpr ( dimension != 2 ) return hull.getFacetHalfSpaces(planes);
+        else
+          {
+            Kernel kernel;
+            const auto& indices = ptr_gen_qhull->vertex2point;
+            planes.clear();
+            planes.reserve(indices.size());
+            for ( const auto& edge : ptr_gen_qhull->facets )
+              planes.push_back( kernel.compute(proj_points,
+                                {indices[edge[0]], indices[edge[1]]}) );
+            return !planes.empty();
+          }
+      }
+
       /// Appends the lifted facet inequalities for the active rank.
       bool appendAmbientFacets( typename Computer::AmbientHalfSpaces& result )
       {
@@ -156,7 +225,7 @@ namespace DGtal
           return lower_kernels.appendAmbientFacets( result );
 
         std::vector<typename QHull::HalfSpace> halfSpaces;
-        if ( ! hull.getFacetHalfSpaces( halfSpaces ) || halfSpaces.empty() ) return false;
+        if ( ! facetHalfSpaces( halfSpaces ) || halfSpaces.empty() ) return false;
         for ( const auto& halfSpace : halfSpaces )
           ptr_gen_qhull->appendLiftedFacet( result, halfSpace.internalNormal(),
                                            halfSpace.internalIntercept() );
@@ -192,7 +261,7 @@ namespace DGtal
         // Initialize polytope
         std::vector< ConvexHullHalfSpace > HS;
         std::vector< PolytopeHalfSpace >   PHS;
-        if ( ! hull.getFacetHalfSpaces( HS ) || HS.empty() ) return false;
+        if ( ! facetHalfSpaces( HS ) || HS.empty() ) return false;
         PHS.reserve( HS.size() );
         for ( const auto& H : HS )
           {
@@ -301,7 +370,7 @@ namespace DGtal
 
       Computer*            ptr_gen_qhull; ///< the pointer on the parent computer
       LowerKernels         lower_kernels; ///< the computers of lower dimension
-      QHull                hull; ///< the quick hull object that computes the convex hull
+      QHull                hull; ///< Internal workspace. Unused at rank two and indexed by candidates after slicing.
       std::vector< Point > proj_points; ///< the projected points, as points in lower dimension
       LatticePolytope      polytope; ///< the polytope corresponding to the convex hull
     };
@@ -469,11 +538,14 @@ namespace DGtal
   /////////////////////////////////////////////////////////////////////////////
   // template class GenericLatticeConvexHull
 
-  /// Description of template class 'GenericLatticeConvexHull' <p> \brief Aim:
-  /// Implements the quickhull algorithm by Barber et al. \cite barber1996,
-  /// a famous arbitrary dimensional convex hull
-  /// computation algorithm. It relies on dedicated geometric kernels
-  /// for computing and comparing facet geometries.
+  /// @brief Lattice hulls in arbitrary affine dimension.
+  ///
+  /// Reduced inputs use saturated lattice coordinates before algorithm
+  /// selection. Rank two uses Andrew's scan. Rank three uses automatic
+  /// slice reduction when appropriate. Higher ranks use QuickHull.
+  /// Vertex numbering can depend on this choice. Use vertex2point for
+  /// original indices. Projected points retain input order and multiplicity.
+  /// See @ref dgtal_quickhull_generic_coordinates.
   ///
   /// @tparam dim the dimension of the space of processed points.
   ///
@@ -546,8 +618,7 @@ namespace DGtal
     /// @name convex hull services
     /// @{
 
-    /// Sets the input data for the QuickHull convex hull algorithm,
-    /// which is a range of points.
+    /// Computes the lattice hull in its affine span.
     ///
     /// @tparam InputPoint a model of point that is convertible to
     /// Point datatype.
@@ -560,7 +631,7 @@ namespace DGtal
     template < typename InputPoint >
     bool compute( const std::vector< InputPoint >& input_points )
     {
-      return compute( input_points, AffineGeometry<InternalPoint>::affineSubset( input_points ) );
+      return computeKnownSimplex( input_points, AffineGeometry<InternalPoint>::affineSubset( input_points ) );
     }
 
     /// Computes the hull using a previously found maximal affine simplex.
@@ -576,6 +647,30 @@ namespace DGtal
         return false;
       for ( const auto i : indices )
         if ( i >= input_points.size() ) return false;
+      // Check the supplied witnesses before constructing the affine lattice.
+      // A dependent simplex would otherwise fail during projection, or go
+      // unnoticed when the slice algorithm discards those witnesses.
+      std::vector<InternalPoint> witnesses;
+      witnesses.reserve(indices.size());
+      for ( const auto i : indices )
+        {
+          InternalPoint p;
+          for ( Dimension j = 0; j < dimension; ++j )
+            p[j] = InternalInteger(input_points[i][j]);
+          witnesses.push_back(p);
+        }
+      if ( !witnesses.empty() &&
+           AffineGeometry<InternalPoint>::affineSubset(witnesses).size()!=indices.size() )
+        return false;
+      return computeKnownSimplex(input_points,indices);
+    }
+
+  private:
+    /// Both entry points have already established affine independence.
+    template <typename InputPoint>
+    bool computeKnownSimplex( const std::vector<InputPoint>& input_points, const IndexRange& indices )
+    {
+      clear();
       points.resize( input_points.size() );
       for ( Size i = 0; i < points.size(); ++i )
         for ( Dimension j = 0; j < dimension; ++j )
@@ -600,6 +695,7 @@ namespace DGtal
       return ok;
     }
 
+  public:
     /// Exports closed half-spaces whose intersection is the hull in ambient coordinates.
     /// Affine-hull equations are encoded by pairs of opposite inequalities.
     /// @param[out] result the half-spaces, replaced on success and cleared on failure.
@@ -789,7 +885,7 @@ namespace DGtal
     std::vector< OutputPoint > positions;
     /// The range giving for each facet the indices of its vertices.
     std::vector< IndexRange >  facets;
-    /// The indices of the vertices of the convex hull in the original set.
+    /// Original input indices of the vertices. Use these instead of workspace indices.
     IndexRange                 vertex2point;
     /// Compatibility field. Saturated projection has dilation 1.
     Integer                    projected_dilation;

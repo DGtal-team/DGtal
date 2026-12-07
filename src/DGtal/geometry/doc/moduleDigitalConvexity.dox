@@ -214,7 +214,7 @@ Lattice point retrieval services:
 - BoundedLatticePolytope::insertPoints inserts the lattice points in the polytope into some point set
 
 The class ConvexityHelper also provides several static methods related to BoundedLatticePolytope:
-- ConvexityHelper::computeLatticePolytope computes a BoundedLatticePolytope from an arbitrary range of points (use QuickHull algorithm, see also \ref moduleQuickHull ).
+- ConvexityHelper::computeLatticePolytope computes a BoundedLatticePolytope from an arbitrary range of points (see algorithm selection in \ref moduleQuickHull ).
 - ConvexityHelper::compute3DTriangle computes the BoundedLatticePolytope enclosing a 3D triangle (faster way than above, but limited to 3D triangles).
 - ConvexityHelper::computeDegeneratedTriangle computes the BoundedLatticePolytope enclosing a degenerated triangle (the three points are aligned or non distinct, but may lie in arbitrary dimension).
 - ConvexityHelper::computeSegment computes the BoundedLatticePolytope enclosing a segment in arbitrary dimension.
@@ -323,10 +323,50 @@ bool ok  = simplex_cover.subset( point_cover ); // true
 @subsection dgtal_dconvexity_sec24 Other convexity services, like digital subconvexity (or tangency)
 
 Morphological services (since 1.3):
-- DigitalConvexity::makePolytope( const PointRange& X, bool safe ) const builds the tightest polytope enclosing the digital set \a X
-- DigitalConvexity::isFullyConvex( const PointRange& X, bool convex0 ) const checks the full convexity of the digital set \a X
-- DigitalConvexity::is0Convex( const PointRange& X ) const checks the usual digital convexity (H-convexity or 0-convexity) of the digital set \a X
-- DigitalConvexity::U( Dimension i, const PointRange& X ) const performs the digital Minkowski sum of \a X along direction \a i
+- @ref dc_service_polytope_range "DigitalConvexity::makePolytope(const PointRange& X, bool make_minkowski_summable) const" builds the tightest polytope enclosing the digital set \a X
+- @ref dc_service_full_range "DigitalConvexity::isFullyConvex(const PointRange& X, bool convex0) const" checks the full convexity of the digital set \a X
+- @ref dc_service_zero_range "DigitalConvexity::is0Convex(const PointRange& X) const" checks the usual digital convexity (H-convexity or 0-convexity) of the digital set \a X
+- @ref dc_service_sum_range "DigitalConvexity::U(Dimension i, const PointRange& X) const" performs the digital Minkowski sum of \a X along direction \a i
+
+@par Testing 0-convexity in the affine span
+
+DigitalConvexity::is0Convex and PConvexity::is0Convex share the same
+counting rule. For a finite set of distinct lattice points X, inclusion
+in its own hull makes equality of cardinalities sufficient. Empty sets
+and singletons are 0-convex. A vector input must contain no duplicates.
+For packed rows, extrema suffice to construct the hull, but the comparison
+uses the cardinality of the entire set. Removing a point inside a row can
+therefore change the answer without changing any extreme point.
+
+| Affine rank | Lattice point count |
+| --- | --- |
+| 0 | One point |
+| 1 | One plus the gcd of all endpoint coordinate differences |
+| 2 | Andrew's ordered cycle and Pick's theorem |
+| 3 | Automatic slice selection, then polytope counting |
+| Higher | QuickHull and polytope counting |
+
+For reduced rank at least two, coordinates are taken in a saturated
+basis of the affine lattice. For example, the triangle with vertices
+\f$0,(2,1,0,0),(0,1,2,0)\f$ contains the additional lattice point
+\f$(1,1,1,0)\f$. The two edge vectors alone generate a sublattice
+that misses this midpoint. Adding the midpoint makes the set 0-convex.
+
+In rank two let A denote area in lattice coordinates and B the sum of
+the gcds along the edges. Pick's theorem gives the total
+\f$A+B/2+1\f$, including the boundary. Integer arithmetic evaluates
+twice this expression before division. At higher ranks the Boolean
+test stops counting once it reaches \f$|X|+1\f$. The numerical
+PConvexity::convexityMeasure needs the full denominator. The usual
+coordinate, half-space and counter range restrictions apply to polytope
+computations. Safe mode widens internal predicates.
+
+PConvexity::isPConvex repeats the test on distinct coordinate projections
+in the original axes. Each projection has its own affine rank. For
+example, the endpoints of the primitive segment from (0,0) to (2,1)
+are 0-convex but their x projection misses 1. Thus they are not P-convex.
+DigitalConvexity::isFullyConvexFast keeps its separate cell counting
+algorithm. See also @ref dgtal_quickhull_generic_coordinates.
 
 The following snippet shows that a 4D ball is indeed fully convex.
 
@@ -354,15 +394,15 @@ Convexity services:
 - DigitalConvexity::isKConvex tells if a given polytope is k-convex
 - DigitalConvexity::isFullyConvex tells if a given polytope is fully convex
 - DigitalConvexity::isKSubconvex tells if a given polytope is k-subconvex to some cell cover (i.e. k-tangent)
-- DigitalConvexity::isKSubconvex( const Point& a, const Point& b, const CellGeometry& C, const Dimension k ) const tells if the Euclidean straight segment \f$ \lbrack a,b \rbrack \f$ is k-subconvex (i.e. k-tangent) to the given cell cover.
+- @ref dc_service_k_segment "DigitalConvexity::isKSubconvex(const Point& a, const Point& b, const CellGeometry& C, const Dimension k) const" tells if the Euclidean straight segment \f$ \lbrack a,b \rbrack \f$ is k-subconvex (i.e. k-tangent) to the given cell cover.
 - DigitalConvexity::isFullySubconvex tells if a given polytope is fully subconvex to some cell cover
-- DigitalConvexity::isFullySubconvex( const Point& a, const Point& b, const CellGeometry& C ) const tells if the Euclidean straight segment \f$ \lbrack a,b \rbrack \f$ is fully k-subconvex (i.e. tangent) to the given cell cover.
-- DigitalConvexity::isFullySubconvex( const LatticePolytope& P, const LatticeSet& StarX ) const tells if a given polytope is fully subconvex to a set of cells, represented as a LatticeSetByIntervals.
-- DigitalConvexity::isFullySubconvex( const PointRange& Y, const LatticeSet& StarX ) const tells is the given range of points is fully subconvex to a set of cells, represented as a LatticeSetByIntervals.
-- DigitalConvexity::isFullySubconvex( const Point& a, const Point& b, const LatticeSet& StarX ) const tells if the given pair of points is fully subconvex to a set of cells, represented as a LatticeSetByIntervals (three times faster than previous generic method).
-- DigitalConvexity::isFullySubconvex( const Point& a, const Point& b, const Point& c, const LatticeSet& cells ) const tells if the given triplet of points is fully subconvex to a set of cells, represented as a LatticeSetByIntervals (five times faster than previous generic method).
-- DigitalConvexity::isFullyCovered( const Point& a, const Point& b, const LatticeSet& cells ) const tells if the segment defined by the input pair of points is fully covered by the given set of cells, represented as a LatticeSetByIntervals (limited to 3D at the moment).
-- DigitalConvexity::isFullyCovered( const Point& a, const Point& b, const Point& c, const LatticeSet& cells ) const tells if the triangle defined by the input triplet of points is fully covered by the given set of cells, represented as a LatticeSetByIntervals (limited to 3D at the moment).
+- @ref dc_service_full_segment_geometry "DigitalConvexity::isFullySubconvex(const Point& a, const Point& b, const CellGeometry& C) const" tells if the Euclidean straight segment \f$ \lbrack a,b \rbrack \f$ is fully subconvex (i.e. tangent) to the given cell cover.
+- @ref dc_service_full_polytope_set "DigitalConvexity::isFullySubconvex(const LatticePolytope& P, const LatticeSet& StarX) const" tells if a given polytope is fully subconvex to a set of cells, represented as a LatticeSetByIntervals.
+- @ref dc_service_full_range_set "DigitalConvexity::isFullySubconvex(const PointRange& Y, const LatticeSet& StarX) const" tells if the given range of points is fully subconvex to a set of cells, represented as a LatticeSetByIntervals.
+- @ref dc_service_full_segment_set "DigitalConvexity::isFullySubconvex(const Point& a, const Point& b, const LatticeSet& StarX) const" tells if the given pair of points is fully subconvex to a set of cells, represented as a LatticeSetByIntervals.
+- @ref dc_service_full_triangle_set "DigitalConvexity::isFullySubconvex(const Point& a, const Point& b, const Point& c, const LatticeSet& cells) const" tells if the given triplet of points is fully subconvex to a set of cells, represented as a LatticeSetByIntervals. See @ref dgtal_triangle_cell_star.
+- @ref dc_service_cover_segment "DigitalConvexity::isFullyCovered(const Point& a, const Point& b, const LatticeSet& cells) const" tells if the segment defined by the input pair of points is fully covered by the given set of cells, represented as a LatticeSetByIntervals in any dimension.
+- @ref dc_service_cover_triangle "DigitalConvexity::isFullyCovered(const Point& a, const Point& b, const Point& c, const LatticeSet& cells) const" tells if the triangle defined by the input triplet of points is fully covered by the given set of cells, represented as a LatticeSetByIntervals in any dimension.
 
 @subsection dgtal_dconvexity_sec25 Ehrhart polynomial of a lattice polytope
 
@@ -429,6 +469,88 @@ LagrangeInterpolation) and we know that this must be the Ehrhart
 polynomial. There exists faster ways to compute it, which are however
 much more complex. See for instance LattE software:
 https://www.math.ucdavis.edu/~latte .
+
+@section dgtal_triangle_cell_star Stars and covers of one, two or three points
+
+DigitalConvexity computes the star and cover of the closed convex hull T
+of one, two or three lattice points in any positive ambient dimension.
+Repeated points and collinear triples are allowed. A collinear triple
+gives the segment between its extremes, independently of input order.
+
+Each link below leads to the corresponding overload. Both constructions
+accept an optional final packing axis.
+
+Input | Cells whose closure meets T | Cells whose relative interior meets T
+----- | --------------------------- | -------------------------------------
+Point | @ref dc_service_star_point "StarCvxH(a)" | @ref dc_service_cells_point "CoverCvxH(a)"
+Segment | @ref dc_service_star_segment "StarCvxH(a,b)" | @ref dc_service_cells_segment "CoverCvxH(a,b)"
+Triangle | @ref dc_service_star_triangle "StarCvxH(a,b,c)" | @ref dc_service_cells_triangle "CoverCvxH(a,b,c)"
+
+For a point a the star contains \f$3^d\f$ cells. The cover contains
+only the vertex with Khalimsky coordinates 2a.
+
+Given a lattice set S of Khalimsky cells, the following predicates test
+whether S contains the entire star or cover of T.
+
+Input | Star included in S | Cover included in S
+----- | ------------------ | -------------------
+Segment | @ref dc_service_full_segment_set "isFullySubconvex(a,b,S)" | @ref dc_service_cover_segment "isFullyCovered(a,b,S)"
+Triangle | @ref dc_service_full_triangle_set "isFullySubconvex(a,b,c,S)" | @ref dc_service_cover_triangle "isFullyCovered(a,b,c,S)"
+
+@par Removing the boundary of the triangle
+
+The following operations use the same scan in every ambient dimension.
+They exclude the three edges and vertices from the input. A cell that
+also meets the interior still qualifies. Subtracting the stars or covers
+of the edges would therefore remove too many cells.
+
+Input | Cells whose closure meets the input | Cells meeting the input
+----- | ---------------------------------- | -----------------------
+Open triangle | @ref dc_service_open_triangle "StarOpenTriangle(a,b,c)" | @ref dc_service_open_cover "CoverOpenTriangle(a,b,c)"
+
+Both accept the same optional packing axis. For repeated or collinear
+vertices the open triangle is empty, even when the closed hull is a
+nontrivial segment. Consequently
+@ref dc_service_open_test "isOpenTriangleFullySubconvex(a,b,c,S)"
+returns true in this case for every S. In general it tests whether S
+contains the star of the open triangle.
+
+For example, take (0,0), (1,0), (0,1). The open triangle lies entirely
+in the open unit square. Both open-triangle operations return just the
+Khalimsky cell (1,1), although its closure also meets all three edges.
+
+For the diagonal from (0,0) to (1,1), the cover contains exactly
+(0,0), (1,1), (2,2) in Khalimsky coordinates. The star also contains
+the other cells incident to either endpoint, for a total of 17 cells.
+
+See @ref moduleHullCells for the proof by Helly's theorem, an example
+where planar projections fail, and a walkthrough of the integer scan
+in TriangleCellStar.h. The scan writes intervals directly along the
+chosen axis (a longest direction by default).
+
+The implementation uses widened integer arithmetic and checks the
+Khalimsky coordinate range. The standalone test testTriangleCellStar.cpp
+also checks intersection independently by feasibility in two barycentric
+variables. The benchmark in tests/benchmarks/geometry/volumes compares
+the previous 3D Minkowski sum implementation with the direct scan.
+Small instances can favor the previous method.
+
+@par Cover timings in 3D
+
+benchmarkHullCover.cpp uses (0,0,0), (n,n/2,1) and, for triangles,
+(1,n,n/2), with packing axis zero. Median microseconds per call over
+nine batches of twenty, including cardinality, compiled with GCC -O3.
+Both revisions produced identical cells. These examples measure one
+orientation per shape. Timings depend on the number of packed rows.
+
+Shape | n | Cells | Previous polytope | Direct scan
+------|--:|------:|------------------:|-----------:
+Segment | 4 | 9 | 1.99 | **0.65**
+Segment | 16 | 33 | 4.82 | **1.89**
+Segment | 64 | 129 | 28.16 | **7.57**
+Triangle | 4 | 41 | 6.19 | **1.78**
+Triangle | 16 | 904 | 114.71 | **28.34**
+Triangle | 64 | 14392 | 2221.21 | **535.38**
 
 @section dgtal_dconvexity_sec3 P-convexity and convexity measures
 
@@ -532,6 +654,10 @@ X is indeed fully convex:
 
   This is implemented as PConvexity::isPConvex .
 
+For paired measurements against DGtal 2.2, see @ref dc_paired_times.
+
+@subsection dc_historical_times Historical experiments
+
 All three methods are tested for dimension 2, 3, and 4. In the first
 set of experiments (left of figures) we compare them on generic
 digital sets, which are randomly generated in a given range with a
@@ -630,12 +756,9 @@ All approaches follow more or less a linearithmic or subquadratic complexity \f$
   slowest is the discrete morphological characterization (especially
   when increasing the dimension).
 
-@note Overall the \b P-convexity characterization (method
-PConvexity::isPConvex) is \b almost \b always \b the \b fastest \b way \b to \b check \b the
-\b full \b convexity of a given range of digital points, with speed-up from
-2 to 100 times faster especially when increasing the dimension. This
-new characterization of full convexity is thus for now the best way to
-check if a digital set is fully convex.
+In these historical experiments P-convexity was usually the fastest
+method. The factors reported for these plots compare different methods
+within one revision. The next section compares revisions.
 
 \warning One could be surprised by the last graph in 4D. Indeed we
 expect convex hull computations in \f$ O(n^2) \f$ in 4D. We observe
@@ -647,6 +770,76 @@ can also be seen on the left of this figure that timings depend more
 on the range of random points than on the density (e.g. see horizontal
 strokes of circles, corresponding to density increases), which
 confirms the above explanation.
+
+@subsection dc_paired_times Full convexity tests compared with DGtal 2.2
+
+We replayed 162 input instances from a reduced experiment based on
+pConvexity-benchmark.cpp. The release generated all inputs once.
+Both builds received identical ordered vectors of distinct 64-bit
+lattice points. All three methods agreed across both builds.
+
+- P denotes PConvexity::isPConvex.
+- Morphological denotes @ref dc_service_full_range "isFullyConvex" with the default initial convexity check.
+- Cellular denotes DigitalConvexity::isFullyConvexFast, including conversion to intervals.
+
+Each dimension uses three scales and six trials per scale. Each trial
+supplies a cloud (nominal densities from 10 to 90 percent), the lattice
+points of a random simplex hull and the full envelope of the same
+vertices. The two constructions can coincide. Every cloud has a missing
+lattice midpoint. The other inputs are grouped by the observed answer.
+
+We used GCC 14.2, C++20, -O3, -DNDEBUG and an AMD EPYC 9V74.
+Each time is the median of three calls after one warm-up, excluding
+input generation. Each speedup is the median of per-input ratios
+(release time divided by modified time). Values above one indicate
+improvement. The last column takes the fastest method separately for
+each input and revision. It is a retrospective comparison.
+
+d | Input | Trials | Points | P | Morphological | Cellular | Fastest on each input
+--- | --- | --- | --- | --- | --- | --- | ---
+2 | Random clouds | 18 | 101–14749 | 9.82 | 8.38 | 3.44 | 8.39
+2 | 0-convex only | 13 | 45–3334 | 3.62 | 3.91 | 2.14 | 3.62
+2 | Fully convex | 23 | 57–8886 | 2.90 | 4.74 | 2.10 | 3.08
+3 | Random clouds | 18 | 98–57586 | 2.63 | 2.70 | 2.52 | 2.68
+3 | 0-convex only | 18 | 11–10383 | 1.49 | 1.30 | 1.49 | 1.49
+3 | Fully convex | 18 | 35–12362 | 1.65 | 1.60 | 1.34 | 1.65
+4 | Random clouds | 18 | 120–298459 | 1.47 | 1.46 | 3.05 | 1.62
+4 | 0-convex only | 18 | 9–2615 | 0.96 | 1.07 | 1.34 | 0.96
+4 | Fully convex | 18 | 42–6806 | 1.51 | 1.47 | 1.59 | 1.51
+
+Median elapsed times in milliseconds. Bold entries mark the lowest median within each revision.
+
+d | Input | P 2.2 | Morph. 2.2 | Cell. 2.2 | P modified | Morph. modified | Cell. modified
+--- | --- | --- | --- | --- | --- | --- | ---
+2 | Random clouds | 0.061 | **0.0514** | 0.372 | 0.00626 | **0.00625** | 0.0987
+2 | 0-convex only | **0.0403** | 0.075 | 0.114 | **0.00996** | 0.0163 | 0.0419
+2 | Fully convex | **0.0538** | 0.114 | 0.0884 | **0.0157** | 0.0236 | 0.0534
+3 | Random clouds | **0.348** | 0.363 | 3.03 | 0.13 | **0.118** | 1.17
+3 | 0-convex only | **0.053** | 0.104 | 0.316 | **0.0359** | 0.0951 | 0.207
+3 | Fully convex | **0.282** | 2.21 | 0.615 | **0.172** | 1.24 | 0.431
+4 | Random clouds | **3.66** | 4.29 | 45.8 | **2.37** | 2.39 | 12
+4 | 0-convex only | **0.187** | 0.359 | 2.37 | **0.118** | 0.288 | 1.77
+4 | Fully convex | **3.52** | 74.8 | 9.72 | **2.39** | 48.3 | 5.96
+
+The median of paired ratios can differ from the ratio of the medians.
+In particular, the 4D P test on sets that are only 0-convex gave 0.96
+in the main run. Five additional runs alternating revision order gave
+median ratios between 1.00 and 1.07. Treat this case as approximately
+unchanged. Small absolute times are sensitive to machine load.
+
+@image html fullConvexityComparison.png "Open markers denote DGtal 2.2. Filled markers denote the modified implementation. Both axes are logarithmic." width=98%
+@image latex fullConvexityComparison.pdf "Full convexity timings by dimension and input family." width=0.95\linewidth
+
+For vector inputs, P-convexity remains a useful default. It attained
+the shortest time on 105 of 108 lattice hull and envelope instances.
+On clouds both P and morphological tests stop at the initial 0-convexity
+check. The planar implementation can count by Pick's theorem. Higher
+dimensions also involve polytope construction and counting. These
+measurements combine all changes and do not isolate individual optimizations.
+They do not measure the separate overload taking prepacked intervals.
+
+See tests/benchmarks/geometry/volumes/fullConvexityComparison for the
+driver, frozen inputs, measurements and plotting script.
 
 @section dgtal_dconvexity_sec5 Rational polytopes
 
