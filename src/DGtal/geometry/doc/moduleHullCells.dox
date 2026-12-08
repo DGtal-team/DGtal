@@ -245,9 +245,9 @@ for ( const auto& h : cuts[t] )
                        || (h.u!=0 && q[h.i]%2!=0)
                        || (h.v!=0 && q[h.j]%2!=0);
         restrictRange(rhs-magnitude(h.w)-int(strict),evenLo,evenHi);
-        if (first>last && evenLo>evenHi) return;
+        if (first>last && evenLo>evenHi) return true;
       }
-    else if (first>last) return;
+    else if (first>last) return true;
   }
 @endcode
 
@@ -281,18 +281,23 @@ if constexpr (Cover)
         else { first=std::min(first,evenLo); last=std::max(last,evenHi); }
       }
   }
-if ( first>last ) return;
+if ( first>last ) return true;
 if ( t+1==D )
   {
-    typename Set::Intervals row;
-    row.insert(static_cast<Integer>(first),static_cast<Integer>(last));
-    result.setRow(q,std::move(row));
-    return;
+    const Integer l=static_cast<Integer>(first), r=static_cast<Integer>(last);
+    if constexpr (Test) return containsRow(*target,q,l,r);
+    else
+      {
+        typename Set::Intervals row;
+        row.insert(l,r);
+        result.setRow(q,std::move(row));
+      }
+    return true;
   }
 for ( Wide x=first; x<=last; ++x )
   {
     q[k]=static_cast<Integer>(x);
-    self(self,t+1);
+    if (!self(self,t+1)) return false;
   }
 @endcode
 
@@ -300,6 +305,59 @@ The default packing axis is a longest direction. Shorter directions
 are visited first. Packing avoids enumerating each cell of the last
 interval. The number of feasible prefixes can still grow exponentially
 with ambient dimension, even for the star of a single point.
+
+@section hc_direct Direct inclusion and open targets
+
+In test mode the scan follows the packing axis of S. At a leaf,
+`containsRow` looks up the row and uses binary search for the first
+stored interval ending at or after the requested lower endpoint.
+That single interval must contain both bounds. Testing endpoint membership
+separately would miss holes. A missing interval stops the recursion.
+No temporary lattice set of query cells is built.
+
+For any Euclidean set A, each point belongs to one relatively open
+grid cell. The closed cells containing that point are exactly the
+closures of its cofaces (including itself). Taking unions gives
+\f[
+ \mathrm{Star}(A)=\mathrm{Star}(\mathrm{Cover}(A)).
+\f]
+Hence if S contains every coface of every member, inclusion of the
+cover in S is equivalent to inclusion of the star. This holds also for
+an open triangle. The optional assumption lets triangle star tests
+scan the cover directly. Triangle coverage already uses that scan.
+
+@subsection hc_walk Walking a segment
+
+For segment coverage, and for segment star inclusion in an open target,
+the implementation merges grid crossing times
+\f$j/|b_i-a_i|\f$ using integer cross products. Constant coordinates
+stay even. All tied directions reach an even coordinate simultaneously.
+The intermediate cell before the next crossing is a coface of the
+current crossing cell, so an open target needs only endpoint and
+crossing checks. An arbitrary target requires the intermediate cells
+as well. For example, the endpoints alone do not cover a unit segment.
+The walk uses linear auxiliary space in the ambient dimension.
+
+When the displacement along the packing axis exceeds eight times
+one plus the largest transverse displacement, the interval scan is
+used instead. This heuristic preserves compression on long axial
+segments. General segment star inclusion always uses the row scan.
+
+@subsection hc_width Choosing exact arithmetic
+
+Let \f$M=1+\max_{p,i}|p_i|\f$ over input vertices. Each difference
+has magnitude below \f$2M\f$, each minor below \f$8M^2\f$, and
+each doubled cell coordinate below \f$2M\f$. With at most three terms
+per support, \f$128M^3\f$ bounds the intermediate magnitudes, including
+radius corrections and rounding. The bound also covers the quadratic
+cross products used in the segment walk.
+
+For signed native coordinates the dispatcher uses signed 64-bit arithmetic
+when \f$M\le 2^{18}\f$, then signed 128-bit arithmetic when available
+and \f$M\le 2^{39}\f$. Larger inputs and safe mode use BigInteger.
+These conservative thresholds depend on absolute coordinates. Translating
+a small object far from the origin may therefore select a wider type.
+Output cell coordinates must still fit the space coordinate type.
 
 @see @ref dgtal_triangle_cell_star for timings and the independent
 barycentric feasibility test in testTriangleCellStar.cpp.

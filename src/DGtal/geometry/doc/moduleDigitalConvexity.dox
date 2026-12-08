@@ -399,10 +399,10 @@ Convexity services:
 - @ref dc_service_full_segment_geometry "DigitalConvexity::isFullySubconvex(const Point& a, const Point& b, const CellGeometry& C) const" tells if the Euclidean straight segment \f$ \lbrack a,b \rbrack \f$ is fully subconvex (i.e. tangent) to the given cell cover.
 - @ref dc_service_full_polytope_set "DigitalConvexity::isFullySubconvex(const LatticePolytope& P, const LatticeSet& StarX) const" tells if a given polytope is fully subconvex to a set of cells, represented as a LatticeSetByIntervals.
 - @ref dc_service_full_range_set "DigitalConvexity::isFullySubconvex(const PointRange& Y, const LatticeSet& StarX) const" tells if the given range of points is fully subconvex to a set of cells, represented as a LatticeSetByIntervals.
-- @ref dc_service_full_segment_set "DigitalConvexity::isFullySubconvex(const Point& a, const Point& b, const LatticeSet& StarX) const" tells if the given pair of points is fully subconvex to a set of cells, represented as a LatticeSetByIntervals.
-- @ref dc_service_full_triangle_set "DigitalConvexity::isFullySubconvex(const Point& a, const Point& b, const Point& c, const LatticeSet& cells) const" tells if the given triplet of points is fully subconvex to a set of cells, represented as a LatticeSetByIntervals. See @ref dgtal_triangle_cell_star.
-- @ref dc_service_cover_segment "DigitalConvexity::isFullyCovered(const Point& a, const Point& b, const LatticeSet& cells) const" tells if the segment defined by the input pair of points is fully covered by the given set of cells, represented as a LatticeSetByIntervals in any dimension.
-- @ref dc_service_cover_triangle "DigitalConvexity::isFullyCovered(const Point& a, const Point& b, const Point& c, const LatticeSet& cells) const" tells if the triangle defined by the input triplet of points is fully covered by the given set of cells, represented as a LatticeSetByIntervals in any dimension.
+- @ref dc_service_full_segment_set "DigitalConvexity::isFullySubconvex(const Point& a, const Point& b, const LatticeSet& StarX, bool assumeOpen = false) const" tells if the given pair of points is fully subconvex to a set of cells, represented as a LatticeSetByIntervals.
+- @ref dc_service_full_triangle_set "DigitalConvexity::isFullySubconvex(const Point& a, const Point& b, const Point& c, const LatticeSet& cells, bool assumeOpen = false) const" tells if the given triplet of points is fully subconvex to a set of cells, represented as a LatticeSetByIntervals. See @ref dgtal_triangle_cell_star.
+- @ref dc_service_cover_segment "DigitalConvexity::isFullyCovered(const Point& a, const Point& b, const LatticeSet& cells, bool assumeOpen = false) const" tells if the segment defined by the input pair of points is fully covered by the given set of cells, represented as a LatticeSetByIntervals in any dimension.
+- @ref dc_service_cover_triangle "DigitalConvexity::isFullyCovered(const Point& a, const Point& b, const Point& c, const LatticeSet& cells, bool assumeOpen = false) const" tells if the triangle defined by the input triplet of points is fully covered by the given set of cells, represented as a LatticeSetByIntervals in any dimension.
 
 @subsection dgtal_dconvexity_sec25 Ehrhart polynomial of a lattice polytope
 
@@ -497,6 +497,26 @@ Input | Star included in S | Cover included in S
 Segment | @ref dc_service_full_segment_set "isFullySubconvex(a,b,S)" | @ref dc_service_cover_segment "isFullyCovered(a,b,S)"
 Triangle | @ref dc_service_full_triangle_set "isFullySubconvex(a,b,c,S)" | @ref dc_service_cover_triangle "isFullyCovered(a,b,c,S)"
 
+@par Choosing the inclusion test
+
+The final optional argument `assumeOpen` defaults to false. Pass true
+when S contains every coface of each of its cells, for instance when
+S is the star of a digital set. This is a caller guarantee and is never
+checked. An incorrect guarantee can produce false positives.
+
+@code{.cpp}
+// S is known to be a star. C is an arbitrary collection of cells.
+bool tangentEdge = dc.isFullySubconvex(a,b,S,true);
+bool tangentFace = dc.isFullySubconvex(a,b,c,S,true);
+bool coveredEdge = dc.isFullyCovered(a,b,C);
+bool coveredFace = dc.isFullyCovered(a,b,c,C);
+@endcode
+
+All four calls stop at the first missing cell or interval. The same
+optional argument applies to the open triangle predicate below.
+The openness of the target is independent of whether the input triangle
+includes its boundary. See @ref hc_direct for the proof and implementation.
+
 @par Removing the boundary of the triangle
 
 The following operations use the same scan in every ambient dimension.
@@ -551,6 +571,66 @@ Segment | 64 | 129 | 28.16 | **7.57**
 Triangle | 4 | 41 | 6.19 | **1.78**
 Triangle | 16 | 904 | 114.71 | **28.34**
 Triangle | 64 | 14392 | 2221.21 | **535.38**
+
+@subsection dc_inclusion_times Testing inclusion in 3D against DGtal 2.2
+
+Here the reference set S is already stored as a LatticeSetByIntervals.
+Only the predicate call is timed. Target construction is excluded.
+The CellGeometry overload is outside this comparison.
+
+- Segment and triangle stars use @ref dc_service_full_segment_set "isFullySubconvex(a,b,S)" and @ref dc_service_full_triangle_set "isFullySubconvex(a,b,c,S)".
+- Covers use @ref dc_service_cover_segment "isFullyCovered(a,b,S)" and @ref dc_service_cover_triangle "isFullyCovered(a,b,c,S)".
+- The last query uses @ref dc_service_open_test "isOpenTriangleFullySubconvex".
+
+We varied the scale from 1 to 64, used five configurations including
+thin triangles, and packed S along each of the three axes. Exact targets
+contain precisely the required cells. Removing one required cell gives
+the negative test. A second experiment uses the star of a 65 by 65
+planar lattice patch, either intact or missing the central vertex.
+
+The table gives median paired ratios (release time divided by candidate
+time at the same coordinate width). Values above one indicate a speedup.
+General uses the default exact test. Open passes true for star tests
+on verified upward-closed targets. Cover tests always use the general
+path. The same small coordinates are stored in both integer widths.
+
+Bits | Query | Mode | Exact | One missing | Plane | Plane with hole
+---- | ----- | ---- | ----- | ----------- | ----- | ---------------
+32 | Segment star | General | 3.97 | 14.37 | 3.83 | 6.19
+32 | Segment star | Open | 30.41 | 148.22 | 28.70 | 31.62
+32 | Segment cover | General | 3.05 | 34.19 | 2.00 | 2.53
+32 | Triangle star | General | 5.41 | 23.12 | 6.44 | 11.25
+32 | Triangle star | Open | 6.90 | 48.82 | 15.53 | 25.04
+32 | Triangle cover | General | 10.06 | 85.40 | 17.64 | 27.46
+32 | Open triangle star | General | 5.26 | 9.83 | 6.41 | 9.88
+32 | Open triangle star | Open | 4.56 | 9.02 | 13.23 | 19.00
+64 | Segment star | General | 3.09 | 8.82 | 3.27 | 5.00
+64 | Segment star | Open | 30.64 | 119.19 | 29.53 | 26.20
+64 | Segment cover | General | 2.57 | 21.97 | 1.96 | 2.00
+64 | Triangle star | General | 5.13 | 20.57 | 7.13 | 11.96
+64 | Triangle star | Open | 7.12 | 51.59 | 17.17 | 19.25
+64 | Triangle cover | General | 10.19 | 81.49 | 21.04 | 32.94
+64 | Open triangle star | General | 4.65 | 8.68 | 6.13 | 10.66
+64 | Open triangle star | Open | 4.47 | 9.06 | 13.11 | 18.32
+
+@image html directInclusion.png "Speedups over DGtal 2.2. Only star tests assume open targets." width=95%
+@image latex directInclusion.pdf "Speedups over DGtal 2.2." width=0.95\linewidth
+
+The largest speedups on negative answers occur when the scan rejects an early
+missing cell. In particular the segment walk checks its endpoints
+first. A missing cell encountered late can cost nearly as much as
+success. For open triangles the cover scan can be slightly slower
+than the star scan on tight targets because it tracks both parities.
+
+DGtal 2.2 checks only endpoints and grid crossings for segment coverage.
+In 105 deliberately constructed gap tests per width it returned true
+incorrectly. These cases are excluded from timing ratios. All new
+runs passed all 1335 queries per width. The release agreed on the
+other 1230. The comparison uses the same packing axis in each pair.
+
+See tests/benchmarks/geometry/volumes/subconvexityComparison/direct
+for the measurements and reproduction instructions. Earlier timings
+in the parent directory predate direct inclusion and adaptive arithmetic.
 
 @section dgtal_dconvexity_sec3 P-convexity and convexity measures
 

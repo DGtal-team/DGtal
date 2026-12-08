@@ -46,9 +46,82 @@ namespace DGtal::detail
       return x < 0 && x % y != 0 ? q-1 : q;
     }
 
-    template<unsigned N=3, bool Cover=false, bool OpenHull=false>
-    static Set compute( const Point& a, const Point& b, const Point& c, Dimension axis )
+    /// The packing coordinate of q is zero throughout the recursion.
+    /// A connected query interval must fit in one maximal stored interval.
+    static bool containsRow(const Set& target, const Point& q, Integer l, Integer r)
     {
+      const auto it = target.data().find(q);
+      if (it == target.data().end()) return false;
+      const auto& runs = it->second.data();
+      const auto pos = std::lower_bound(runs.begin(), runs.end(), l,
+        [](const auto& run, const Integer& x) { return run.second < x; });
+      return pos != runs.end() && pos->first <= l && r <= pos->second;
+    }
+
+    /// Walk the segment in parameter order. The next event on axis i
+    /// occurs at next[i]/length[i]. Advance all tied axes together.
+    /// Between events there is exactly one cell, incident to the previous
+    /// crossing. Only a target closed under cofaces may skip that cell.
+    static bool segment(const Point& a, const Point& b, const Set& target, bool open)
+    {
+      std::array<Wide,D> length{}, next{};
+      std::array<int,D> step{};
+      Point q, end;
+      for (Dimension i=0; i<D; ++i)
+        {
+          const Wide x=2*Wide(a[i]), y=2*Wide(b[i]);
+          if constexpr (std::numeric_limits<Integer>::is_bounded)
+            if (std::min(x,y)<std::numeric_limits<Integer>::lowest()
+                || std::max(x,y)>std::numeric_limits<Integer>::max())
+              throw std::overflow_error("Segment cell coordinate out of range");
+          q[i]=static_cast<Integer>(x);
+          end[i]=static_cast<Integer>(y);
+          step[i]=(b[i]>a[i])-(b[i]<a[i]);
+          length[i]=magnitude(Wide(b[i])-Wide(a[i]));
+          next[i]=1;
+        }
+      if (!target.contains(q) || !target.contains(end)) return false;
+      if (a==b) return true;
+      for (Dimension i=0; i<D; ++i) q[i]+=step[i];
+      for (;;)
+        {
+          if (!open && !target.contains(q)) return false;
+          Dimension k=D;
+          for (Dimension i=0; i<D; ++i)
+            if (next[i]<length[i] &&
+                (k==D || next[i]*length[k]<next[k]*length[i])) k=i;
+          if (k==D) return true; // endpoint already checked
+          const Wide numerator=next[k], denominator=length[k];
+          Point crossing=q;
+          for (Dimension i=0; i<D; ++i)
+            if (next[i]<length[i] && next[i]*denominator==numerator*length[i])
+              {
+                crossing[i]+=step[i];
+                q[i]+=2*step[i];
+                ++next[i];
+              }
+          if (!target.contains(crossing)) return false;
+        }
+    }
+
+    /// Construction and inclusion share exactly the same row bounds.
+    /// In test mode an empty prefix succeeds and a missing row stops the scan.
+    template<unsigned N=3, bool Cover=false, bool OpenHull=false, bool Test=false>
+    static std::conditional_t<Test,bool,Set>
+    compute(const Point& a, const Point& b, const Point& c, Dimension axis,
+            const Set* target=nullptr, bool assumeOpen=false)
+    {
+      if constexpr (Test && N==2 && Cover)
+        {
+          // Preserve compression for nearly axial segments. In particular,
+          // a billion consecutive cells on one stored row need one lookup.
+          Wide transverse=0;
+          for (Dimension i=0; i<D; ++i)
+            if (i!=axis)
+              transverse=std::max(transverse,magnitude(Wide(b[i])-Wide(a[i])));
+          if (magnitude(Wide(b[axis])-Wide(a[axis])) <= 8*(1+transverse))
+            return segment(a,b,*target,assumeOpen);
+        }
       static_assert( D > 0 );
       // An open triangle has no points when its affine rank is below two.
       // Test minors against one nonzero pivot, widening before subtraction.
@@ -63,7 +136,11 @@ namespace DGtal::detail
               if ((Wide(b[i])-a[i])*(Wide(c[j])-a[j])
                   != (Wide(b[j])-a[j])*(Wide(c[i])-a[i]))
                 { independent=true; break; }
-          if (!independent) return Set(axis<D ? axis : 0);
+          if (!independent)
+            {
+              if constexpr (Test) return true;
+              else return Set(axis<D ? axis : 0);
+            }
         }
       const Point low = a.inf(b).inf(c), high = a.sup(b).sup(c);
       std::array<Wide,D> lo, hi;
@@ -137,13 +214,16 @@ namespace DGtal::detail
             }
         }
 
-      Set result(axis);
+      auto result = [axis]() {
+        if constexpr (Test) return true;
+        else return Set(axis);
+      }();
       Point q = Point::zero;
       // A fixed prefix cuts the hull by convex slabs. Its projection
       // meets consecutive cells, even when an endpoint is excluded.
       // The star always ends on odd cells. The cover can end on either
       // parity, so compute its two ranges separately before packing.
-      auto scan = [&](auto&& self, Dimension t) -> void {
+      auto scan = [&](auto&& self, Dimension t) -> bool {
         const Dimension k = order[t];
         Wide first=lo[k], last=hi[k], evenLo=first, evenHi=last;
         for ( const auto& h : cuts[t] )
@@ -165,9 +245,9 @@ namespace DGtal::detail
                                || (h.u!=0 && q[h.i]%2!=0)
                                || (h.v!=0 && q[h.j]%2!=0);
                 restrictRange(rhs-magnitude(h.w)-int(strict),evenLo,evenHi);
-                if (first>last && evenLo>evenHi) return;
+                if (first>last && evenLo>evenHi) return true;
               }
-            else if (first>last) return;
+            else if (first>last) return true;
           }
         if ( first%2==0 ) ++first;
         if ( last%2==0 ) --last;
@@ -181,22 +261,32 @@ namespace DGtal::detail
                 else { first=std::min(first,evenLo); last=std::max(last,evenHi); }
               }
           }
-        if ( first>last ) return;
+        if ( first>last ) return true;
         if ( t+1==D )
           {
-            typename Set::Intervals row;
-            row.insert(static_cast<Integer>(first),static_cast<Integer>(last));
-            result.setRow(q,std::move(row));
-            return;
+            const Integer l=static_cast<Integer>(first), r=static_cast<Integer>(last);
+            if constexpr (Test) return containsRow(*target,q,l,r);
+            else
+              {
+                typename Set::Intervals row;
+                row.insert(l,r);
+                result.setRow(q,std::move(row));
+              }
+            return true;
           }
         for ( Wide x=first; x<=last; ++x )
           {
             q[k]=static_cast<Integer>(x);
-            self(self,t+1);
+            if (!self(self,t+1)) return false;
           }
+        return true;
       };
-      scan(scan,0);
-      return result;
+      if constexpr (Test) return scan(scan,0);
+      else
+        {
+          scan(scan,0);
+          return result;
+        }
     }
   };
 }

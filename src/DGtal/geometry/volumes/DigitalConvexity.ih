@@ -29,6 +29,7 @@
 
 //////////////////////////////////////////////////////////////////////////////
 #include <array>
+#include <cstdint>
 #include "DGtal/geometry/volumes/TriangleCellStar.h"
 #include <cstdlib>
 #include "DGtal/geometry/volumes/LatticeHullCount.h"
@@ -528,21 +529,36 @@ StarCvxH( const PointRange& X, Dimension axis ) const
 
 namespace DGtal::detail
 {
-template<unsigned N, bool Cover, typename Space, bool OpenHull=false>
-LatticeSetByIntervals<Space> hullCells(const typename Space::Point& a,
-                                      const typename Space::Point& b,
-                                      const typename Space::Point& c,
-                                      Dimension axis, bool mySafe)
+template<unsigned N, bool Cover, typename Space, bool OpenHull=false, bool Test=false>
+auto hullCells(const typename Space::Point& a, const typename Space::Point& b,
+               const typename Space::Point& c, Dimension axis, bool safe,
+               const LatticeSetByIntervals<Space>* target=nullptr, bool assumeOpen=false)
 {
   using Integer = typename Space::Point::Coordinate;
+  auto run = [&]<typename Wide>() {
+    return TriangleCellStar<Space,Wide>::template compute<N,Cover,OpenHull,Test>
+      (a,b,c,axis,target,assumeOpen);
+  };
+  if constexpr (std::is_integral_v<Integer> && std::is_signed_v<Integer>)
+    if (!safe)
+      {
+        // With M=1+max |coordinate|, minors are bounded by 8 M^2.
+        // The doubled support, offsets and rounding fit within 128 M^3.
+        // Compare directly to avoid taking abs of the most negative value.
+        auto fits = [&](std::int64_t limit) {
+          for (const auto* p : {&a,&b,&c})
+            for (const auto x : *p)
+              if (x < -limit || x > limit) return false;
+          return true;
+        };
+        if (fits((std::int64_t(1)<<18)-1))
+          return run.template operator()<std::int64_t>();
 #if defined(__SIZEOF_INT128__)
-  // Supports use at most three coordinates and products of degree three.
-  // Signed 128 bits suffice for all signed 32-bit input coordinates.
-  if constexpr ( std::is_integral_v<Integer> && std::numeric_limits<Integer>::digits<=31 )
-    if ( !mySafe )
-      return TriangleCellStar<Space,__int128_t>::template compute<N,Cover,OpenHull>(a,b,c,axis);
+        if (fits((std::int64_t(1)<<39)-1))
+          return run.template operator()<__int128_t>();
 #endif
-  return TriangleCellStar<Space,BigInteger>::template compute<N,Cover,OpenHull>(a,b,c,axis);
+      }
+  return run.template operator()<BigInteger>();
 }
 
 }
@@ -1231,29 +1247,28 @@ template <typename TKSpace>
 bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullySubconvex( const Point& a, const Point& b, const Point& c,
-		  const LatticeSet& StarX ) const
+		  const LatticeSet& StarX, bool assumeOpen ) const
 {
-  const auto SCabc = StarCvxH( a, b, c, StarX.axis() );
-  return StarX.includes( SCabc );
+  if (assumeOpen) return detail::hullCells<3,true,Space,false,true>(a,b,c,StarX.axis(),mySafe,&StarX,assumeOpen);
+  return detail::hullCells<3,false,Space,false,true>(a,b,c,StarX.axis(),mySafe,&StarX,assumeOpen);
 }
 //-----------------------------------------------------------------------------
 template <typename TKSpace>
 bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullyCovered( const Point& a, const Point& b, const Point& c,
-		const LatticeSet& cells ) const
+		const LatticeSet& cells, bool assumeOpen ) const
 {
-  const auto SCabc = CoverCvxH( a, b, c, cells.axis() );
-  return cells.includes( SCabc );
+  return detail::hullCells<3,true,Space,false,true>(a,b,c,cells.axis(),mySafe,&cells,assumeOpen);
 }
 //-----------------------------------------------------------------------------
 template <typename TKSpace>
 bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullyCovered( const Point& a, const Point& b,
-		const LatticeSet& cells ) const
+		const LatticeSet& cells, bool assumeOpen ) const
 {
-  return cells.includes(CoverCvxH(a,b,cells.axis()));
+  return detail::hullCells<2,true,Space,false,true>(a,b,b,cells.axis(),mySafe,&cells,assumeOpen);
 }
 
 //-----------------------------------------------------------------------------
@@ -1261,10 +1276,10 @@ template <typename TKSpace>
 bool
 DGtal::DigitalConvexity<TKSpace>::
 isOpenTriangleFullySubconvex( const Point& a, const Point& b, const Point& c,
-			      const LatticeSet& StarX ) const
+			      const LatticeSet& StarX, bool assumeOpen ) const
 {
-  const auto SCabc = StarOpenTriangle( a, b, c, StarX.axis() );
-  return StarX.includes( SCabc );
+  if (assumeOpen) return detail::hullCells<3,true,Space,true,true>(a,b,c,StarX.axis(),mySafe,&StarX,assumeOpen);
+  return detail::hullCells<3,false,Space,true,true>(a,b,c,StarX.axis(),mySafe,&StarX,assumeOpen);
 }
 
 //-----------------------------------------------------------------------------
@@ -1296,9 +1311,10 @@ template <typename TKSpace>
 bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullySubconvex( const Point& a, const Point& b,
-                  const LatticeSet& StarX ) const
+                  const LatticeSet& StarX, bool assumeOpen ) const
 {
-  return StarX.includes(StarCvxH(a,b,StarX.axis()));
+  if (assumeOpen) return detail::hullCells<2,true,Space,false,true>(a,b,b,StarX.axis(),mySafe,&StarX,assumeOpen);
+  return detail::hullCells<2,false,Space,false,true>(a,b,b,StarX.axis(),mySafe,&StarX,assumeOpen);
 }
 
 //-----------------------------------------------------------------------------

@@ -488,35 +488,63 @@ namespace DGtal
 
     /// @anchor dc_service_full_triangle_set
     ///
-    /// Tests inclusion of the closed hull star in any dimension.
-    /// @param a First lattice point.
-    /// @param b Second lattice point.
-    /// @param c Third lattice point. Repetitions and collinearity are allowed.
-    /// @param StarX A lattice set representing an open cubical complex.
-    /// @return True exactly when StarX includes StarCvxH(a,b,c).
+    /// Tests inclusion of the star of the closed triangle.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @param c Third lattice vertex.
+    /// @param StarX Target set of Khalimsky cells, packed on any axis.
+    /// @param assumeOpen If true, the caller guarantees that every coface
+    /// of every target cell belongs to the target. This is not checked.
+    /// The default accepts arbitrary targets, including sets with gaps.
+    /// @return True iff the target contains every required cell.
+    /// @see moduleHullCells
     bool isFullySubconvex( const Point& a, const Point& b, const Point& c,
-			   const LatticeSet& StarX ) const;
+			   const LatticeSet& StarX, bool assumeOpen = false ) const;
 
     /// @anchor dc_service_cover_triangle
     ///
-    /// Returns whether cells includes the cover of the closed triangle a,b,c.
-    /// Valid in every dimension, including degenerate inputs.
+    /// Tests inclusion of the cover of the closed triangle.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @param c Third lattice vertex.
+    /// @param cells Target set of Khalimsky cells, packed on any axis.
+    /// @param assumeOpen If true, the caller guarantees that every coface
+    /// of every target cell belongs to the target. This is not checked.
+    /// The default accepts arbitrary targets, including sets with gaps.
+    /// @return True iff the target contains every required cell.
+    /// @see moduleHullCells
     bool isFullyCovered( const Point& a, const Point& b, const Point& c,
-			 const LatticeSet& cells ) const;
+			 const LatticeSet& cells, bool assumeOpen = false ) const;
 
     /// @anchor dc_service_cover_segment
     ///
-    /// Returns whether cells includes the cover of the closed segment a,b.
-    /// Valid in every dimension, including degenerate inputs.
+    /// Tests inclusion of the cover of the closed segment.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @param cells Target set of Khalimsky cells, packed on any axis.
+    /// @param assumeOpen If true, the caller guarantees that every coface
+    /// of every target cell belongs to the target. This is not checked.
+    /// The default accepts arbitrary targets, including sets with gaps.
+    /// @return True iff the target contains every required cell.
+    /// @see moduleHullCells
     bool isFullyCovered( const Point& a, const Point& b,
-			 const LatticeSet& cells ) const;
+			 const LatticeSet& cells, bool assumeOpen = false ) const;
 
 
     /// @anchor dc_service_open_test
-    /// Tests whether StarX contains StarOpenTriangle(a,b,c) in any dimension.
-    /// Returns true for repeated or collinear vertices (empty open triangle).
+    ///
+    /// Tests inclusion of the star of the open triangle (empty for collinear inputs).
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @param c Third lattice vertex.
+    /// @param StarX Target set of Khalimsky cells, packed on any axis.
+    /// @param assumeOpen If true, the caller guarantees that every coface
+    /// of every target cell belongs to the target. This is not checked.
+    /// The default accepts arbitrary targets, including sets with gaps.
+    /// @return True iff the target contains every required cell.
+    /// @see moduleHullCells
     bool isOpenTriangleFullySubconvex( const Point& a, const Point& b, const Point& c,
-				       const LatticeSet& StarX ) const;
+				       const LatticeSet& StarX, bool assumeOpen = false ) const;
 
 
     /// @anchor dc_service_k_segment
@@ -564,20 +592,17 @@ namespace DGtal
 
     /// @anchor dc_service_full_segment_set
     ///
-    /// Tells if a given segment from \a a to \a b is digitally fully
-    /// subconvex (i.e. tangent) to some open complex \a StarX.
-    ///
-    /// @param a any point
-    /// @param b any point
-    /// @param StarX any lattice set representing an open cubical complex.
-    ///
-    /// @return 'true' iff the segment is a digitally fully subconvex
-    /// of C, i.e. the two points are cotangent.
-    ///
-    /// @note Three times faster than building a (degenerated) lattice
-    /// polytope and then checking if it subconvex.
+    /// Tests inclusion of the star of the closed segment.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @param StarX Target set of Khalimsky cells, packed on any axis.
+    /// @param assumeOpen If true, the caller guarantees that every coface
+    /// of every target cell belongs to the target. This is not checked.
+    /// The default accepts arbitrary targets, including sets with gaps.
+    /// @return True iff the target contains every required cell.
+    /// @see moduleHullCells
     bool isFullySubconvex( const Point& a, const Point& b,
-                           const LatticeSet& StarX ) const;
+                           const LatticeSet& StarX, bool assumeOpen = false ) const;
 
     /// Given a range of distinct points \a X, computes the tightiest
     /// polytope that enclosed it. Note that this polytope may contain

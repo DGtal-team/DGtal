@@ -112,6 +112,16 @@ void exercise()
           check(safe.CoverCvxH(c,a,b,k)==cover);
           check(safe.StarOpenTriangle(c,b,a,k)==os);
           check(safe.CoverOpenTriangle(b,c,a,k)==oc);
+          const auto segment=dc.CoverCvxH(a,b,k);
+          const auto segmentStar=dc.StarCvxH(a,b,k);
+          check(dc.isFullyCovered(b,a,segment));
+          check(dc.isFullySubconvex(a,b,segmentStar));
+          check(dc.isFullySubconvex(a,b,segmentStar,true));
+          check(dc.isFullyCovered(a,b,segmentStar,true));
+          check(dc.isFullySubconvex(a,b,c,segmentStar,true)==segmentStar.includes(dc.StarCvxH(a,b,c,k)));
+          check(dc.isOpenTriangleFullySubconvex(a,b,c,segmentStar,true)==segmentStar.includes(dc.StarOpenTriangle(a,b,c,k)));
+          check(!dc.isFullySubconvex(a,b,segment));
+          check(safe.isFullyCovered(a,b,segment));
           const auto permuted=dc.StarCvxH(c,a,b,k);
           check(permuted.axis()==k && permuted==star);
           check(safe.StarCvxH(b,a,c,k)==permuted);
@@ -149,6 +159,28 @@ int main()
   const auto interior=dc.CoverOpenTriangle(o,f,g);
   check(interior.contains(P{1,1,0}) && !interior.contains(P{1,1,1}));
   check(!dc.StarOpenTriangle(o,f,g).contains(2*o));
+  check(dc.isFullyCovered(o,f,dc.CoverCvxH(o,f,0)));
+  // A hole strictly between the endpoints of one packed row.
+  auto broken=dc.CoverCvxH(o,f,0);
+  broken.erase(P{101,0,0});
+  check(!dc.isFullyCovered(o,f,broken));
+  // Simultaneous crossings, negative directions and a missing intermediate cell.
+  const P v{-3,3,0};
+  auto diagonal=dc.CoverCvxH(o,v);
+  diagonal.erase(P{-3,3,0});
+  check(!dc.isFullyCovered(v,o,diagonal));
+  using Large=DGtal::DigitalConvexity<DGtal::KhalimskySpaceND<3,std::int64_t>>;
+  using Q=Large::Point;
+  Large fast(Q::diagonal(-5),Q::diagonal(5));
+  Large safe(Q::diagonal(-5),Q::diagonal(5),true);
+  for (auto t : {262140LL,262144LL,-262145LL,(1LL<<39)-4,1LL<<39,1LL<<55})
+    {
+      Q x{t,t,t},y=x+Q{3,-1,1},z=x+Q{0,2,1};
+      auto cells=safe.StarCvxH(x,y,z);
+      check(fast.StarCvxH(x,y,z)==cells);
+      check(fast.isFullySubconvex(x,y,z,cells,true));
+      check(fast.isFullyCovered(x,y,safe.CoverCvxH(x,y)));
+    }
   bool threw=false;
   try { dc.StarCvxH(P::diagonal(std::numeric_limits<int>::max()),a,b); }
   catch (const std::overflow_error&) { threw=true; }
