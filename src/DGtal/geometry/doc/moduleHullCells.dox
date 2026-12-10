@@ -43,7 +43,7 @@ Opening the triangle changes which support bounds can attain equality.
 
 @section hc_helly Why projections onto at most three axes suffice
 
-**Proposition.** Let T be any nonempty convex subset of
+<b>Proposition.</b> Let T be any nonempty convex subset of
 \f$\mathbb R^d\f$ of affine dimension r. Set \f$m=\min(d,r+1)\f$
 and let \f$\pi_J\f$ retain the coordinates indexed by J. Then
 \f[
@@ -53,7 +53,7 @@ and let \f$\pi_J\f$ retain the coordinates indexed by J. Then
  \quad\text{for every } J \text{ with } |J|=m.
 \f]
 
-**Proof.** Inside the affine hull of T define the d convex sets
+<b>Proof.</b> Inside the affine hull of T define the d convex sets
 \f$K_i=\{p\in T:p_i\in I_i\}\f$. Since B is a product,
 \f[
  \pi_J(T)\cap\pi_J(B)\ne\varnothing
@@ -162,9 +162,9 @@ There are at most \f$2d+6{d\choose 2}+2{d\choose 3}\f$ bounds.
 No projected polytope has to be stored. Each cut is applied only at
 its own depth, with at most quadratically many cuts at a given depth.
 
-@section hc_polytopes Constructing a reusable polytope
+@section hc_polytopes Constructing a reusable polytope from segment or triangle
 
-ConvexityHelper and the direct cell scan share LatticeSimplexSupports.
+ConvexityHelper and the direct cell scan share detail::LatticeSimplexSupports.
 The former stores half-spaces in ambient coordinates. The latter consumes
 the same normals while scanning rows and can stop at the first missing cell.
 
@@ -199,9 +199,11 @@ constraints fit the coordinate type. Choose a type wide enough also for
 subsequent dot products and dilations. The direct scan retains its own
 arithmetic selection.
 
-Replace compute3DTriangle and computeDegeneratedTriangle with
-@ref DGtal::ConvexityHelper::computeTriangle and compute3DOpenTriangle with
-@ref DGtal::ConvexityHelper::computeOpenTriangle. The old names remain
+Replace @ref DGtal::ConvexityHelper::compute3DTriangle and @ref
+DGtal::ConvexityHelper::computeDegeneratedTriangle with @ref
+DGtal::ConvexityHelper::computeTriangle and @ref
+DGtal::ConvexityHelper::compute3DOpenTriangle with @ref
+DGtal::ConvexityHelper::computeOpenTriangle. The old names remain
 deprecated forwarding functions.
 
 @section hc_open When equality must be excluded

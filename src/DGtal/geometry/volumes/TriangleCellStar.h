@@ -17,7 +17,10 @@
 
 namespace DGtal::detail
 {
-  /// Scan the cover or star of a closed triangle, segment or point in any dimension.
+  /// Compute cell covers, stars and inclusion for up to three lattice points.
+  /// @tparam Space Lattice space of positive ambient dimension D.
+  /// @tparam Wide Signed integer type large enough for all intermediate products.
+  /// The input count N of compute() is independent of D and of affine rank.
   /// All arithmetic except the final Khalimsky coordinates uses Wide.
   /// See @ref dgtal_triangle_cell_star for the support and interval proofs.
   template <typename Space, typename Wide>
@@ -28,6 +31,8 @@ namespace DGtal::detail
     using Integer = typename Point::Coordinate;
     static constexpr Dimension D = Point::dimension;
 
+    /// @param x Signed value whose magnitude is representable.
+    /// @return Absolute value of x.
     static Wide magnitude( Wide x ) { return x < 0 ? -x : x; }
 
     /// A support inequality with at most two earlier nonzero coefficients.
@@ -41,6 +46,9 @@ namespace DGtal::detail
     };
 
     /// Floor division with positive denominator, including negative offsets.
+    /// @param x Signed numerator.
+    /// @param y Strictly positive divisor.
+    /// @return Greatest integer at most x/y.
     static Wide floorDiv( Wide x, Wide y )
     {
       const Wide q = x / y;
@@ -49,6 +57,11 @@ namespace DGtal::detail
 
     /// The packing coordinate of q is zero throughout the recursion.
     /// A connected query interval must fit in one maximal stored interval.
+    /// @param target Cell set indexed by rows.
+    /// @param q Khalimsky row key with packing coordinate set to zero.
+    /// @param l First coordinate along the packing axis.
+    /// @param r Last coordinate, inclusive, at least l.
+    /// @return True if target contains every coordinate from l through r on this row.
     static bool containsRow(const Set& target, const Point& q, Integer l, Integer r)
     {
       const auto it = target.data().find(q);
@@ -63,6 +76,13 @@ namespace DGtal::detail
     /// occurs at next[i]/length[i]. Advance all tied axes together.
     /// Between events there is exactly one cell, incident to the previous
     /// crossing. Only a target closed under cofaces may skip that cell.
+    /// @param a First lattice endpoint.
+    /// @param b Last lattice endpoint, possibly equal to a.
+    /// @param target Set of Khalimsky cells.
+    /// @param open If true, the caller guarantees target contains all cofaces
+    /// of each of its cells. Both segment endpoints are always included.
+    /// @return True if every cell meeting the closed segment belongs to target.
+    /// @throws std::overflow_error If a doubled endpoint coordinate is out of range.
     static bool segment(const Point& a, const Point& b, const Set& target, bool open)
     {
       std::array<Wide,D> length{}, next{};
@@ -107,6 +127,31 @@ namespace DGtal::detail
 
     /// Construction and inclusion share exactly the same row bounds.
     /// In test mode an empty prefix succeeds and a missing row stops the scan.
+    /// The cover consists of cells meeting the hull. The star consists of
+    /// cells whose closures meet it. For an open target, cover inclusion
+    /// implies star inclusion since every extra cell is a coface.
+    /// @tparam N Number of supplied lattice points (1, 2 or 3), counting
+    /// repetitions. For example, a triangle in five dimensions has N=3
+    /// and D=5, even if its three vertices happen to be collinear.
+    /// @tparam Cover Select the cover when true and the star otherwise.
+    /// @tparam OpenHull Remove edges and vertices of a triangle. Only this
+    /// option requires N=3. A deficient triangle then gives the empty set.
+    /// Closed hulls retain their segment or singleton degeneracies.
+    /// @tparam Test Check inclusion directly instead of constructing a set.
+    /// @param a First lattice point.
+    /// @param b Second point. Repeat a for a singleton.
+    /// @param c Third point. Repeat either endpoint for a segment or a for a singleton.
+    /// @param axis Packing direction. During construction a value at least D
+    /// requests a longest coordinate span. During inclusion use the target axis.
+    /// @param target Required non-null cell set when Test is true, otherwise unused.
+    /// @param assumeOpen Promise that target is closed under taking cofaces.
+    /// This permits skipping intermediate cells during segment traversal.
+    /// It does not change which boundary points belong to the hull.
+    /// @return In construction mode, the selected cells in Khalimsky coordinates.
+    /// In test mode, true exactly when target contains them all, including
+    /// the vacuous case of an empty query.
+    /// @throws std::overflow_error If checked cell bounds exceed the coordinate range.
+    /// @see LatticeSimplexSupports
     template<unsigned N=3, bool Cover=false, bool OpenHull=false, bool Test=false>
     static std::conditional_t<Test,bool,Set>
     compute(const Point& a, const Point& b, const Point& c, Dimension axis,
