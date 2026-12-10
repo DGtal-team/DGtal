@@ -165,6 +165,7 @@ namespace DGtal
     /// @param[in] tolerance the accepted oo-norm below which the
     /// vector is null (used only for points with float/double
     /// coordinates).
+    /// @tparam TInputPoint Ambient point type convertible by Affine::transform.
     template <typename TInputPoint>
     AffineBasis( const std::vector< TInputPoint >& points,
                  AffineBasis::Type type,
@@ -203,6 +204,7 @@ namespace DGtal
     /// @param[in] tolerance the accepted oo-norm below which the
     /// vector is null (used only for points with float/double
     /// coordinates).
+    /// @tparam TInputPoint Common input type for the origin and direction vectors.
     template <typename TInputPoint>
     AffineBasis( const TInputPoint& origin,
                  const std::vector<TInputPoint>& basis,
@@ -232,6 +234,7 @@ namespace DGtal
     /// @param[in] tolerance the accepted oo-norm below which the
     /// vector is null (used only for points with float/double
     /// coordinates).
+    /// @tparam TInputPoint Ambient lattice point type for the origin and normal.
     template <typename TInputPoint>
     AffineBasis( const TInputPoint& origin,
                  const TInputPoint& normal,
@@ -298,7 +301,7 @@ namespace DGtal
     /// @name geometry services
     /// @{
 
-    /// @param[in] other an other affine basis
+    /// @param[in] other the affine basis to compare with
     ///
     /// @return true if the two bases span the same direction space.
     /// @pre Both bases are valid.
@@ -539,7 +542,7 @@ namespace DGtal
       out << "[ AffineBasis o=" << first
           << " type=" << reductionTypeName()
           << " B=";
-      for ( auto b : second ) std::cout << "\n  " << b;
+      for ( const auto& b : second ) std::cout << "\n  " << b;
       out << " ]";
     }
 
@@ -587,6 +590,14 @@ namespace DGtal
 
     /// Tests the residual with an absolute geometric tolerance and a
     /// floating-point allowance scaled to the terms in the reconstruction.
+    /// @param[in] w Original ambient vector, relative to the origin for a point.
+    /// @param[in] d Nonzero common denominator returned by decomposition.
+    /// @param[in] lambda Coordinate numerators in basis order.
+    /// @param[in] residual Remainder satisfying
+    /// \f$ d w = \sum_i \lambda_i b_i + \mathrm{residual} \f$.
+    /// @return Whether the remainder is zero within tolerance. For floating-point
+    /// coordinates the test uses the unscaled remainder residual/d and allows
+    /// for roundoff in each reconstructed component.
     bool isZeroResidual( const Point& w, const Scalar& d,
                          const Point& lambda, const Point& residual ) const
     {
@@ -612,6 +623,12 @@ namespace DGtal
     /// Eliminates a copy of the LLL basis while tracking each row as a
     /// combination of the original vectors. The returned coordinates
     /// therefore refer to the original LLL basis.
+    /// @param[in] w Ambient vector to decompose, passed by value.
+    /// @pre The stored basis is LLL-reduced and linearly independent.
+    /// @return A tuple (d, lambda, r) satisfying
+    /// \f$ d w = \sum_i \lambda_i b_i + r \f$.
+    /// The first dimension() entries of lambda give the coordinate numerators.
+    /// A zero remainder means that w belongs to the span.
     std::tuple< Scalar, Point, Point > decomposeLLL( Point w ) const
     {
       Points rows = second;
@@ -640,7 +657,9 @@ namespace DGtal
     }
 
     /// Reduces the basis so that each basis vector is normalized,
-    /// removes linearly dependent vectors, and builds a echelon matrix.
+    /// removes linearly dependent vectors, and builds an echelon matrix.
+    /// @param[in] type Echelon reduction type to record after elimination.
+    /// For Type::SHORTEST_ECHELON_REDUCED the caller sorts the vectors first.
     void reduceAsEchelon( Type type )
     {
       std::vector< bool > is_independent( second.size(), false );
@@ -701,6 +720,7 @@ namespace DGtal
     /// @param[in] delta the parameter \f$ \delta \f$ of
     /// LLL-algorithm, which should be between 0.25 and 1 (value 0.99
     /// is default in sagemath).
+    /// @note The unnamed second argument has type Scalar. Its value is unused.
     void reduceAsLLL( double delta, Scalar )
     {
       if constexpr( std::is_floating_point< Scalar >::value == true )
@@ -822,6 +842,11 @@ namespace DGtal
 //                                                                           //
 ///////////////////////////////////////////////////////////////////////////////
 
+/// Write the origin and basis information to a stream.
+/// @tparam TPoint Ambient point type of the affine basis.
+/// @param[in,out] out Destination stream.
+/// @param[in] B Affine basis to display.
+/// @return The same stream, allowing chained insertions.
 template <typename TPoint>
 std::ostream&
 operator<<( std::ostream& out, const DGtal::AffineBasis<TPoint>& B )
