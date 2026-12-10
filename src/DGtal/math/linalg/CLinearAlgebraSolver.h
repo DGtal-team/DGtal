@@ -85,9 +85,9 @@ Matrix and vector types should be a model of CLinearAlgebra.
 
 | Name  | Expression | Type requirements | Return type   | Precondition | Semantics | Post condition | Complexity |
 |-------|------------|-------------------|---------------|--------------|-----------|----------------|------------|
-| Problem factorization / matrix input      | solver.compute(\e a)           |                   |              |              |           | return *this.               |            |
-| Problem resolution / vector input      | x = solver.solve(\e y)           |                   | \c Vector              |              |           |                |            |
-| Status       | solver.status()           |                   |              |              |           |                |            |
+| Problem factorization / matrix input | solver.compute(\e a) | | |     |           | return *this   |            |
+| Problem resolution / vector input  | x = solver.solve(\e y) | | \c Vector | |     |                |            |
+| Status | solver.status() |             |              |               |           |                |            |
 
 # Invariants
 
@@ -95,7 +95,7 @@ Matrix and vector types should be a model of CLinearAlgebra.
 
 # Notes
 
-@tparam S the type that should be a model of CLinearAlgebraSolver.
+@tparam S the type that should be a model of CLinearAlgebraSolver
 @tparam V the type that should be a model of CVector
 @tparam M the type that should be a model of CMatrix
  */
