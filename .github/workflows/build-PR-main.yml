@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macOS-latest, windows-latest]
+        os: [ubuntu-24.04, macOS-latest, windows-latest]
         BUILD_TYPE: [Release, Debug]
         python-version: ["3.9"]
         exclude:
@@ -48,7 +48,7 @@ jobs:
           test-whitelist: ${{ steps.config.outputs.cmake-test-whitelist }}
 
       - name: Testing system-wide includes
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash
         working-directory: ${{ runner.workspace }}/DGtal/tests/projects
         run: |
@@ -58,7 +58,7 @@ jobs:
 
 
       - name: DGtalTools (linux only, we check this PR against DGtalTools PR main2.0)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash
         working-directory: ${{ runner.workspace }}/build
         run: |
@@ -72,7 +72,7 @@ jobs:
 
   # Documentatin (build, check and deploy)
   Documentation:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
     - uses: actions/checkout@v4
