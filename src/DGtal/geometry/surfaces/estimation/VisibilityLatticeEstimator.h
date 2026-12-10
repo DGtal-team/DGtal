@@ -26,7 +26,7 @@
  *
  * Header file for module VisibilityLatticeEstimator.ih
  *
- * This file is part of the DGtal library.
+ * This file is part of the DGtal library. 
  */
 
 #if defined(VisibilityLatticeEstimator_RECURSES)
