@@ -350,11 +350,12 @@ therefore change the answer without changing any extreme point.
 | 3 | Automatic slice selection, then polytope counting |
 | Higher | QuickHull and polytope counting |
 
-For reduced rank at least two, coordinates are taken in a saturated
-basis of the affine lattice. For example, the triangle with vertices
-\f$0,(2,1,0,0),(0,1,2,0)\f$ contains the additional lattice point
-\f$(1,1,1,0)\f$. The two edge vectors alone generate a sublattice
-that misses this midpoint. Adding the midpoint makes the set 0-convex.
+For reduced rank at least two, coordinates are taken in a **saturated
+basis** of the affine lattice (see \ref dgtal_affgeom_lattice). For
+example, the triangle with vertices \f$0,(2,1,0,0),(0,1,2,0)\f$
+contains the additional lattice point \f$(1,1,1,0)\f$. The two edge
+vectors alone generate a sublattice that misses this midpoint. Adding
+the midpoint makes the set 0-convex.
 
 In rank two let A denote area in lattice coordinates and B the sum of
 the gcds along the edges. Pick's theorem gives the total
@@ -555,9 +556,7 @@ chosen axis (a longest direction by default).
 The implementation uses widened integer arithmetic and checks the
 Khalimsky coordinate range. The standalone test testTriangleCellStar.cpp
 also checks intersection independently by feasibility in two barycentric
-variables. The benchmark in tests/benchmarks/geometry/volumes compares
-the previous 3D Minkowski sum implementation with the direct scan.
-Small instances can favor the previous method.
+variables.
 
 @par Cover timings in 3D
 
@@ -632,13 +631,10 @@ incorrectly. These cases are excluded from timing ratios. All new
 runs passed all 1335 queries per width. The release agreed on the
 other 1230. The comparison uses the same packing axis in each pair.
 
-See tests/benchmarks/geometry/volumes/subconvexityComparison/direct
-for the measurements and reproduction instructions. Earlier timings
-in the parent directory predate direct inclusion and adaptive arithmetic.
 
 @section dgtal_dconvexity_sec3 P-convexity and convexity measures
 
-\b P-convexity is an equivalenr definition to full convexity, but with
+\b P-convexity is an equivalent definition to full convexity, but with
 a recursive definition \cite feschet_2024_dgmm . It provides thus a
 quite simple characterization of full convexity, which is implemented
 in class PConvexity.
@@ -922,8 +918,6 @@ dimensions also involve polytope construction and counting. These
 measurements combine all changes and do not isolate individual optimizations.
 They do not measure the separate overload taking prepacked intervals.
 
-See tests/benchmarks/geometry/volumes/fullConvexityComparison for the
-driver, frozen inputs, measurements and plotting script.
 
 @section dgtal_dconvexity_sec5 Rational polytopes
 
