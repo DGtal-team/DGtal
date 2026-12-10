@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macOS-latest, windows-latest]
+        os: [ubuntu-24.04, macOS-latest, windows-latest]
         BUILD_TYPE: [Release, Debug]
         python-version: ["3.9"]
         exclude:
