@@ -1,4 +1,4 @@
-// Compare the original 3D path and the direct scan on identical closed hulls.
+// Compare polytope construction and the direct scan. Archived timings predate the shared support generator.
 #include "DGtal/geometry/volumes/DigitalConvexity.h"
 #include <chrono>
 #include <iostream>
@@ -9,7 +9,7 @@ using P=DC::Point;
 DC::LatticeSet previous(const P& a,const P& b,const P& c)
 {
   using H=DGtal::ConvexityHelper<3,int,std::int64_t>;
-  auto poly=H::compute3DTriangle(a,b,c,true);
+  auto poly=H::computeTriangle(a,b,c,true);
   if (!poly.isValid()) return DC::LatticeSet();
   for (unsigned k=0;k<3;++k) poly+=H::LatticePolytope::UnitSegment(k);
   DC::Counter counter(poly);

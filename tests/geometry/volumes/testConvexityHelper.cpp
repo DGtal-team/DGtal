@@ -475,7 +475,7 @@ SCENARIO( "ConvexityHelper< 3 > triangle tests",
 	} while ( n == Vector::zero );
 	std::vector<Point> V = { a, b, c };
 	P = Helper::computeLatticePolytope( V, false, false );
-	T = Helper::compute3DTriangle( a, b, c );
+	T = Helper::computeTriangle( a, b, c );
 	nb_P  = P.count();
 	nb_T  = T.count();
 	nbi_P = P.countInterior();
@@ -518,7 +518,7 @@ SCENARIO( "ConvexityHelper< 3 > triangle tests",
 	} while ( n == Vector::zero );
 	std::vector<Point> V = { a, b, c };
 	P  = Helper::computeLatticePolytope( V, false, true );
-	T  = Helper::compute3DTriangle( a, b, c, true );
+	T  = Helper::computeTriangle( a, b, c, true );
 	for ( Dimension k = 0; k < 3; k++ )
 	  {
 	    P += UnitSegment( k );
@@ -573,7 +573,7 @@ SCENARIO( "ConvexityHelper< 3 > degenerated triangle tests",
 	} while ( n != Vector::zero );
 	std::vector<Point> V = { a, b, c };
 	P = Helper::computeLatticePolytope( V, true, false );
-	T = Helper::compute3DTriangle( a, b, c );
+	T = Helper::computeTriangle( a, b, c );
 	nb_P  = P.count();
 	nb_T  = T.count();
 	nbi_P = P.countInterior();
@@ -616,7 +616,7 @@ SCENARIO( "ConvexityHelper< 3 > degenerated triangle tests",
 	} while ( n != Vector::zero );
 	std::vector<Point> V = { a, b, c };
 	P  = Helper::computeLatticePolytope( V, true, true );
-	T  = Helper::compute3DTriangle( a, b, c, true );
+	T  = Helper::computeTriangle( a, b, c, true );
 	for ( Dimension k = 0; k < 3; k++ )
 	  {
 	    P += UnitSegment( k );
@@ -732,8 +732,8 @@ SCENARIO( "ConvexityHelper< 3 > open triangle tests",
         d = AffineGeometry<Point>::affineDimension( X );
       } while ( d != 2 );
       CAPTURE( a, b, c );
-      Helper::LatticePolytope CS = Helper::compute3DTriangle( a, b, c, true );
-      Helper::LatticePolytope OS = Helper::compute3DOpenTriangle( a, b, c, true );
+      Helper::LatticePolytope CS = Helper::computeTriangle( a, b, c, true );
+      Helper::LatticePolytope OS = Helper::computeOpenTriangle( a, b, c, true );
       {
 	CAPTURE( CS );
 	CAPTURE( OS );
@@ -786,8 +786,8 @@ SCENARIO( "ConvexityHelper< 3 > open triangle unit tests",
   Point b( 2, 1, 1 );
   Point c( 2, 2, 1 );
   CAPTURE( a, b, c );
-  Helper::LatticePolytope CS = Helper::compute3DTriangle( a, b, c, true );
-  Helper::LatticePolytope OS = Helper::compute3DOpenTriangle( a, b, c, true );
+  Helper::LatticePolytope CS = Helper::computeTriangle( a, b, c, true );
+  Helper::LatticePolytope OS = Helper::computeOpenTriangle( a, b, c, true );
   for ( Dimension k = 0; k < 3; k++ )
     {
       CS += UnitSegment( k );
@@ -965,4 +965,69 @@ TEST_CASE( "Block slice reduction handles gapped and adjacent 32-bit words",
            == Helper::computeConvexHull2D( points, 1, 0 ) );
   REQUIRE_THROWS_AS( Helper::convexHullSliceCandidates( blocks, 0 ),
                      std::invalid_argument );
+}
+
+namespace {
+template<unsigned D> void checkSmallHulls()
+{
+  using H = DGtal::ConvexityHelper<D,int,DGtal::int64_t>;
+  using P = typename H::Point;
+  P a=P::zero, b=a, c=a;
+  b[D-1]=4;
+  CHECK(H::computeSegment(a,b).count()==5);
+  CHECK(H::computeOpenSegment(a,b).count()==3);
+  CHECK(H::computeTriangle(b,a,b).count()==5);
+  CHECK(H::computeTriangle(a,a,a).count()==1);
+  CHECK_FALSE(H::computeOpenTriangle(b,a,b).isValid());
+  CHECK_FALSE(H::computeOpenSegment(a,a).isValid());
+  if constexpr(D>=2)
+    {
+      c[D-2]=4;
+      if constexpr(D>=4) b[1]=c[1]=-4;
+      P p=a;
+      p[D-1]=p[D-2]=1;
+      if constexpr(D>=4) p[1]=-2;
+      for(bool full : {false,true})
+        {
+          auto closed=H::computeTriangle(a,b,c,full);
+          auto open=H::computeOpenTriangle(a,b,c,full);
+          CHECK(closed.count()==15);
+          CHECK(open.count()==3);
+          CHECK(open.isInside(p));
+          CHECK_FALSE(open.isInside(a));
+          CHECK_FALSE(open.isInside(p+p));
+          CHECK(closed.isInside(p+p));
+          if constexpr(D>=3) { P q=p; ++q[0]; CHECK_FALSE(closed.isInside(q)); }
+        }
+    }
+}
+}
+TEST_CASE("Small hulls include affine equations and respect strict bounds","[smallHull]")
+{
+  checkSmallHulls<2>();
+  checkSmallHulls<3>();
+  checkSmallHulls<4>();
+  checkSmallHulls<5>();
+}
+
+TEST_CASE("Coordinate sums preserve projected triangle bounds","[smallHull]")
+{
+  using H=DGtal::ConvexityHelper<3,int,DGtal::int64_t>;
+  using P=H::Point;
+  using Poly=H::LatticePolytope;
+  const P a(0,0,0), b(4,0,4), c(0,4,4);
+  for(unsigned k=0;k<3;++k)
+    {
+      auto t=H::computeTriangle(a,b,c,true);
+      auto u=H::computeOpenTriangle(a,b,c,true);
+      auto v=t;
+      t+=Poly::UnitSegment(k);
+      u+=Poly::UnitSegment(k);
+      v+=Poly::StrictUnitSegment(k);
+      // The primitive plane normal has coefficient +/-1 on each axis.
+      // Only the two translated end triangles can contain lattice points.
+      CHECK(t.count()==30);
+      CHECK(u.count()==6);
+      CHECK(v.count()==0);
+    }
 }

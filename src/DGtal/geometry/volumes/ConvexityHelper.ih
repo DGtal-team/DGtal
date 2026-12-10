@@ -29,6 +29,11 @@
 
 //////////////////////////////////////////////////////////////////////////////
 #include <cstdlib>
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
+#include <boost/multiprecision/cpp_int.hpp>
+#include "DGtal/geometry/volumes/LatticeSimplexSupports.h"
 #include "DGtal/kernel/IntegerConverter.h"
 #include "DGtal/geometry/tools/GenericLatticeConvexHull.h"
 #include "DGtal/geometry/tools/LatticeConvexHullBySlices.h"
@@ -93,205 +98,122 @@ computeReducedLatticePolytope
   return hull.makeAmbientPolytope();
 }
 
-//-----------------------------------------------------------------------------
-template < int dim, typename TInteger, typename TInternalInteger >
-typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::LatticePolytope
-DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::compute3DTriangle
-( const Point& a, const Point& b, const Point& c,
-  bool make_minkowski_summable )
+namespace DGtal::detail
 {
-  if constexpr( dim != 3 ) return LatticePolytope();
-  using Op = detail::BoundedRationalPolytopeSpecializer< dimension, Integer>;
-  typedef typename LatticePolytope::Domain     Domain;
-  typedef typename LatticePolytope::HalfSpace  PolytopeHalfSpace;
-  // Compute domain
-  const Vector ab   = b - a;
-  const Vector bc   = c - b;
-  const Vector ca   = a - c;
-  const Vector n    = Op::crossProduct( ab, bc );
-  if ( n == Vector::zero )
-    return computeDegeneratedTriangle( a, b, c );
-  const Point  low  = a.inf( b ).inf( c );
-  const Point  high = a.sup( b ).sup( c );
-  // Initialize polytope
-  std::vector< PolytopeHalfSpace >   PHS;
-  PHS.reserve( make_minkowski_summable ? 11 : 5 );
-  const Integer n_a = n.dot( a );
-  const Vector  u   = Op::crossProduct( ab, n );
-  const Vector  v   = Op::crossProduct( bc, n );
-  const Vector  w   = Op::crossProduct( ca, n );
-  PHS.emplace_back(  n,  n_a  );
-  PHS.emplace_back( -n, -n_a );
-  if ( ! make_minkowski_summable )
-    { // It is enough to have one constraint per edge.
-      PHS.emplace_back(  u, u.dot( a ) );
-      PHS.emplace_back(  v, v.dot( b ) );
-      PHS.emplace_back(  w, w.dot( c ) );
-    }
-  else
-    { // Compute additional constraints on edges so that the
-      // Minkowski sum with axis-aligned edges is valid.
-      for ( Integer d = -1; d <= 1; d += 2 )
-	for ( Dimension k = 0; k < dim; k++ )
-	  {
-	    const Vector  i     = Vector::base( k, d );
-	    const Vector  eab   = Op::crossProduct( ab, i );
-	    const Integer eab_a = eab.dot( a );
-	    if ( eab.dot( c ) < eab_a ) // c must be below plane (a,eab)
-	      PHS.emplace_back( eab, eab_a );
-	    const Vector  ebc   = Op::crossProduct( bc, i );
-	    const Integer ebc_b = ebc.dot( b );
-	    if ( ebc.dot( a ) < ebc_b ) // a must be below plane (b,ebc)
-	      PHS.emplace_back( ebc, ebc_b );
-	    const Vector  eca   = Op::crossProduct( ca, i );
-	    const Integer eca_c = eca.dot( c );
-	    if ( eca.dot( b ) < eca_c ) // b must be below plane (c,eca)
-	      PHS.emplace_back( eca, eca_c );
-	  }
-    }
-  return LatticePolytope( Domain( low, high ),
-			  PHS.cbegin(), PHS.cend(),
-                          make_minkowski_summable, false );
-}
-
-//-----------------------------------------------------------------------------
-template < int dim, typename TInteger, typename TInternalInteger >
-typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::LatticePolytope
-DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::compute3DOpenTriangle
-( const Point& a, const Point& b, const Point& c,
-  bool make_minkowski_summable )
-{
-  using Op = detail::BoundedRationalPolytopeSpecializer< dimension, Integer>;
-  const Vector ab   = b - a;
-  const Vector bc   = c - b;
-  const Vector n    = Op::crossProduct( ab, bc );
-  if ( n == Vector::zero )
-    return LatticePolytope(); // empty polytope
-  auto P = compute3DTriangle( a, b, c, make_minkowski_summable );
-  // Compute domain
-  for ( auto k = 0; k < P.nbHalfSpaces(); k++ )
-    {
-      if ( Op::crossProduct( P.getA( k ), n ) != Vector::zero )
-	P.setStrict( k );
-    }
-  return P;
-}
-
-
-//-----------------------------------------------------------------------------
-template < int dim, typename TInteger, typename TInternalInteger >
-typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::LatticePolytope
-DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::
-computeDegeneratedTriangle
-( const Point& a, const Point& b, const Point& c )
-{
-  if ( a == b ) return computeSegment( a, c );
-  if ( ( a == c ) || ( b == c ) ) return computeSegment( a, b );
-  // The three points are distinct, hence aligned. One is in-between the two others.
-  const Point  low  = a.inf( b ).inf( c );
-  const Point  high = a.sup( b ).sup( c );
-  for ( Dimension k = 0; k < dim; k++ )
-    {
-      const auto lk = low [ k ];
-      const auto hk = high[ k ];
-      if ( ( a[ k ] != lk ) && ( a[ k ] != hk ) ) return computeSegment( b, c );
-      if ( ( b[ k ] != lk ) && ( b[ k ] != hk ) ) return computeSegment( a, c );
-      if ( ( c[ k ] != lk ) && ( c[ k ] != hk ) ) return computeSegment( a, b );
-    }
-  trace.error() << "[ConvexityHelper::computeSegmentFromDegeneratedTriangle] "
-		<< "Should never arrive here." << std::endl;
-  return computeSegment( a, a );
-}
-
-
-//-----------------------------------------------------------------------------
-template < int dim, typename TInteger, typename TInternalInteger >
-typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::LatticePolytope
-DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::computeOpenSegment
-( const Point& a, const Point& b )
-{
-
-  if constexpr( dim != 3 ) return LatticePolytope();
-  using Op = detail::BoundedRationalPolytopeSpecializer< dimension, Integer>;
-  typedef typename LatticePolytope::Domain     Domain;
-  typedef typename LatticePolytope::HalfSpace  PolytopeHalfSpace;
-  // Compute domain
-  const Point  low  = a.inf( b );
-  const Point  high = a.sup( b );
-  const Vector ab   = b - a;
-  bool  degenerate  = ( ab == Vector::zero );
-  if ( degenerate ) return LatticePolytope();
-  // Initialize polytope
-  std::vector< PolytopeHalfSpace >   PHS;
-  PHS.reserve( 4*dim );
-  // Compute additional constraints on domain boundary to make it open.
-  for ( Dimension k = 0; k < dim; k++ )
-    {
-      const Vector bp = Vector::base( k,  1 );
-      PHS.emplace_back( bp, high[ k ] );
-      const Vector bn = Vector::base( k, -1 );
-      PHS.emplace_back( bn, -low[ k ] );
-    }
-  // Compute additional constraints on edges so that the
-  // Minkowski sum with axis-aligned edges is valid.
-  for ( Integer d = -1; d <= 1; d += 2 )
-    for ( Dimension k = 0; k < dim; k++ )
+  /// Export the same supporting directions as the cell scan. Normalize
+  /// before narrowing since both offsets and minors can exceed Integer.
+  template<class Poly, class Point>
+  Poly smallHullPolytope(Point a, Point b, Point c, bool triangle,
+                         bool open, bool summable)
+  {
+    using Wide=boost::multiprecision::cpp_int;
+    using Integer=typename Point::Coordinate;
+    constexpr Dimension D=Point::dimension;
+    const LatticeSimplexSupports<Point,Wide> supports{a,b,c};
+    Dimension x=0,y=0;
+    if (triangle && !supports.pivot(x,y))
       {
-	const Vector  i   = Vector::base( k, d );
-	const Vector  e   = Op::crossProduct( ab, i );
-	if ( e != Vector::zero )
-	  {
-	    const Integer e_a = e.dot( a );
-	    PHS.emplace_back( e, e_a );
-	  }
+        if (open) return Poly();
+        // Lexicographic extrema are endpoints on any affine line.
+        const Point lo=std::min({a,b,c}), hi=std::max({a,b,c});
+        a=lo; b=hi; c=a;
+        triangle=false;
+        summable=true;
       }
-  auto P = LatticePolytope( Domain( low, high ), PHS.cbegin(), PHS.cend(), true, false );
-  // Fix < inequalities
-  for ( auto k = 2 * dim; k < 4 * dim; k++ )
-    {
-      auto V = P.getA( k );
-      if ( V.dot( a ) != V.dot( b ) ) P.setStrict( k );
-    }
-  return P;
+    if (!triangle && open && a==b) return Poly();
+    const Point low=a.inf(b).inf(c), high=a.sup(b).sup(c);
+    auto narrow=[](const Wide& value) -> Integer {
+      if constexpr (std::numeric_limits<Integer>::is_bounded)
+        if (value<std::numeric_limits<Integer>::lowest()
+            || value>std::numeric_limits<Integer>::max())
+          throw std::overflow_error("Simplex support exceeds polytope integer range");
+      return static_cast<Integer>(value);
+    };
+    // The domain constructor stores -low as well as high.
+    for (Dimension i=0;i<D;++i) narrow(-Wide(low[i]));
+    std::vector<typename Poly::HalfSpace> cuts;
+    std::vector<unsigned> strict;
+    for (Dimension i=0;i<D;++i)
+      if (open && low[i]!=high[i])
+        { strict.push_back(2*i); strict.push_back(2*i+1); }
 
-}
-
-//-----------------------------------------------------------------------------
-template < int dim, typename TInteger, typename TInternalInteger >
-typename DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::LatticePolytope
-DGtal::ConvexityHelper< dim, TInteger, TInternalInteger>::computeSegment
-( const Point& a, const Point& b )
-{
-  if constexpr( dim != 3 ) return LatticePolytope();
-  using Op = detail::BoundedRationalPolytopeSpecializer< dimension, Integer>;
-  typedef typename LatticePolytope::Domain     Domain;
-  typedef typename LatticePolytope::HalfSpace  PolytopeHalfSpace;
-  // Compute domain
-  const Point  low  = a.inf( b );
-  const Point  high = a.sup( b );
-  const Vector ab   = b - a;
-  bool  degenerate  = ( ab == Vector::zero );
-  // Initialize polytope
-  std::vector< PolytopeHalfSpace >   PHS;
-  if ( degenerate )
-    return LatticePolytope( Domain( low, high ), PHS.cbegin(), PHS.cend(), true, false );
-  PHS.reserve( 2*dim );
-  // Compute additional constraints on edges so that the
-  // Minkowski sum with axis-aligned edges is valid.
-  for ( Integer d = -1; d <= 1; d += 2 )
-    for ( Dimension k = 0; k < dim; k++ )
+    auto add=[&](Dimension i, Dimension j, Dimension k, Wide u, Wide v,
+                 Wide w, const Point& p, bool varies) {
+      using boost::multiprecision::gcd;
+      const Wide g=gcd(gcd(u,v),w);
+      u/=g; v/=g; w/=g;
+      Point n=Point::zero;
+      n[i]=narrow(u);
+      if (j!=i) n[j]=narrow(v);
+      n[k]=narrow(w);
+      if (open && varies) strict.push_back(2*D+cuts.size());
+      cuts.emplace_back(n,narrow(u*p[i]+v*p[j]+w*p[k]));
+    };
+    auto edges=[&](Dimension i, Dimension k) {
+      auto emit=[&](Wide u,Wide w,const Point& p,bool varies) {
+        add(i,i,k,u,0,w,p,varies);
+      };
+      if (triangle) supports.template edges<true>(i,k,emit);
+      else supports.template edges<false>(i,k,emit);
+    };
+    auto plane=[&](Dimension i, Dimension j, Dimension k, bool keepSparse) {
+      supports.plane(i,j,k,[&](Wide u,Wide v,Wide w,const Point& p,bool varies) {
+        add(i,j,k,u,v,w,p,varies);
+      },keepSparse);
+    };
+    if (triangle && !summable)
       {
-	const Vector  i   = Vector::base( k, d );
-	const Vector  e   = Op::crossProduct( ab, i );
-	if ( e != Vector::zero )
-	  {
-	    const Integer e_a = e.dot( a );
-	    PHS.emplace_back( e, e_a );
-	  }
+        // The pivot projection determines the three edge inequalities.
+        // Each other coordinate is an affine function of the pivot pair.
+        edges(x,y);
+        for (Dimension k=0;k<D;++k)
+          if (k!=x && k!=y) plane(x,y,k,true);
       }
-  return LatticePolytope( Domain( low, high ), PHS.cbegin(), PHS.cend(), true, false );
+    else
+      for (Dimension i=0;i<D;++i)
+        for (Dimension j=i+1;j<D;++j)
+          {
+            edges(i,j);
+            if (triangle)
+              for (Dimension k=j+1;k<D;++k) plane(i,j,k,false);
+          }
+    Poly result(typename Poly::Domain(low,high),cuts.begin(),cuts.end(),summable,false);
+    for (auto index:strict) result.setStrict(index);
+    return result;
+  }
 }
 
+template <int dim, typename TInteger, typename TInternalInteger>
+typename DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::LatticePolytope
+DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::computeTriangle(
+    const Point& a, const Point& b, const Point& c, bool summable)
+{
+  return detail::smallHullPolytope<LatticePolytope>(a,b,c,true,false,summable);
+}
+
+template <int dim, typename TInteger, typename TInternalInteger>
+typename DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::LatticePolytope
+DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::computeOpenTriangle(
+    const Point& a, const Point& b, const Point& c, bool summable)
+{
+  return detail::smallHullPolytope<LatticePolytope>(a,b,c,true,true,summable);
+}
+
+template <int dim, typename TInteger, typename TInternalInteger>
+typename DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::LatticePolytope
+DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::computeSegment(
+    const Point& a, const Point& b)
+{
+  return detail::smallHullPolytope<LatticePolytope>(a,b,a,false,false,true);
+}
+
+template <int dim, typename TInteger, typename TInternalInteger>
+typename DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::LatticePolytope
+DGtal::ConvexityHelper<dim,TInteger,TInternalInteger>::computeOpenSegment(
+    const Point& a, const Point& b)
+{
+  return detail::smallHullPolytope<LatticePolytope>(a,b,a,false,true,true);
+}
 
 //-----------------------------------------------------------------------------
 template < int dim, typename TInteger, typename TInternalInteger >

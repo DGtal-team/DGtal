@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "DGtal/geometry/volumes/LatticeSimplexSupports.h"
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -123,20 +124,12 @@ namespace DGtal::detail
             return segment(a,b,*target,assumeOpen);
         }
       static_assert( D > 0 );
-      // An open triangle has no points when its affine rank is below two.
-      // Test minors against one nonzero pivot, widening before subtraction.
+      const LatticeSimplexSupports<Point,Wide> supports{a,b,c};
       if constexpr (OpenHull)
         {
           static_assert(N==3);
-          Dimension i=0;
-          while (i<D && a[i]==b[i]) ++i;
-          bool independent=false;
-          if (i<D)
-            for (Dimension j=0; j<D; ++j)
-              if ((Wide(b[i])-a[i])*(Wide(c[j])-a[j])
-                  != (Wide(b[j])-a[j])*(Wide(c[i])-a[i]))
-                { independent=true; break; }
-          if (!independent)
+          Dimension i,j;
+          if (!supports.pivot(i,j))
             {
               if constexpr (Test) return true;
               else return Set(axis<D ? axis : 0);
@@ -183,34 +176,19 @@ namespace DGtal::detail
           for ( Dimension r=0; r<t; ++r )
             {
               const Dimension i = order[r];
-              // Perpendiculars to projected edges. If the projection is
-              // collinear, both signs constrain its supporting line.
-              auto edge = [&](const Point& p, const Point& q, const Point& other) {
-                const Wide u = Wide(q[k])-Wide(p[k]), w = Wide(p[i])-Wide(q[i]);
-                if ( u==0 || w==0 ) return; // zero or already an axial bound
-                const Wide side = u*(Wide(other[i])-Wide(p[i]))
-                                + w*(Wide(other[k])-Wide(p[k]));
-                if ( side<=0 ) add(i,i,u,0,w,p,side!=0);
-                if ( side>=0 ) add(i,i,-u,0,-w,p,side!=0);
-              };
-              // Only a genuine supporting edge excludes equality for
-              // the open hull. Projected plane normals are constant.
-              edge(a,b,c);
-              if constexpr (N==2) continue;
-              edge(b,c,a);
-              edge(c,a,b);
-              for ( Dimension s=r+1; s<t; ++s )
-                {
-                  const Dimension j = order[s];
-                  auto minor = [&](Dimension x, Dimension y) -> Wide {
-                    return (Wide(b[x])-Wide(a[x]))*(Wide(c[y])-Wide(a[y]))
-                         - (Wide(b[y])-Wide(a[y]))*(Wide(c[x])-Wide(a[x]));
-                  };
-                  const Wide u=minor(j,k), v=minor(k,i), w=minor(i,j);
-                  if ( u==0 || v==0 || w==0 ) continue; // smaller support
-                  add(i,j,u,v,w,a);
-                  add(i,j,-u,-v,-w,a);
-                }
+              supports.template edges<N==3>(i,k,
+                [&](Wide u, Wide w, const Point& p, bool varies) {
+                  add(i,i,u,0,w,p,varies);
+                });
+              if constexpr (N==3)
+                for (Dimension s=r+1; s<t; ++s)
+                  {
+                    const Dimension j=order[s];
+                    supports.plane(i,j,k,
+                      [&](Wide u, Wide v, Wide w, const Point& p, bool varies) {
+                        add(i,j,u,v,w,p,varies);
+                      });
+                  }
             }
         }
 

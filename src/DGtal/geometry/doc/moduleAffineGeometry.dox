@@ -41,7 +41,7 @@ If the points have integer coordinates, their affine span is rational
 and \f$o\f$ can be chosen integral. Its integer points form the affine
 lattice \f$o+\Lambda\f$, where \f$\Lambda=V\cap\mathbb Z^d\f$. An
 integer direction basis always generates a sublattice
-\f$L=\sum_i\mathbb Z b_i\subseteq\Lambda\f$. It is a saturated basis
+\f$L=\sum_i\mathbb Z b_i\subseteq\Lambda\f$. It is a **saturated basis**
 when \f$L=\Lambda\f$. Even if each direction is primitive, their
 integer combinations may miss points of \f$\Lambda\f$.
 
@@ -49,7 +49,7 @@ integer combinations may miss points of \f$\Lambda\f$.
 |---|---|
 | Find the dimension or a simplex spanning the space | AffineGeometry selects independent directions or returns the simplex indices. |
 | Compute coordinates in a chosen direction basis | AffineBasis supports echelon and LLL-reduced bases. An ambient integer point can have rational coordinates in these bases. |
-| Count or enumerate all integer points of the affine space | AffineLatticeBasis stores a saturated basis whose coordinates range over all of \f$\mathbb Z^r\f$. |
+| Count or enumerate all integer points of the affine space | AffineLatticeBasis stores a saturated basis whose coordinates range over all of \f$\mathbb Z^r\f$. It is especially useful when computing degenerate convex hulls.  |
 
 Echelon form describes the position of pivots. LLL reduction seeks
 shorter and less correlated directions. Saturation describes which

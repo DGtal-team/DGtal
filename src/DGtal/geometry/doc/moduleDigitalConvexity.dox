@@ -215,9 +215,13 @@ Lattice point retrieval services:
 
 The class ConvexityHelper also provides several static methods related to BoundedLatticePolytope:
 - ConvexityHelper::computeLatticePolytope computes a BoundedLatticePolytope from an arbitrary range of points (see algorithm selection in \ref moduleQuickHull ).
-- ConvexityHelper::compute3DTriangle computes the BoundedLatticePolytope enclosing a 3D triangle (faster way than above, but limited to 3D triangles).
-- ConvexityHelper::computeDegeneratedTriangle computes the BoundedLatticePolytope enclosing a degenerated triangle (the three points are aligned or non distinct, but may lie in arbitrary dimension).
-- ConvexityHelper::computeSegment computes the BoundedLatticePolytope enclosing a segment in arbitrary dimension.
+- @ref DGtal::ConvexityHelper::computeTriangle and @ref DGtal::ConvexityHelper::computeOpenTriangle construct triangles for dimensions two and above.
+- @ref DGtal::ConvexityHelper::computeSegment and @ref DGtal::ConvexityHelper::computeOpenSegment construct segments for dimensions two and above.
+
+Closed hulls include lower-dimensional cases. An open simplex of deficient rank
+returns an invalid polytope. See @ref hc_polytopes for examples and the choice
+of constraints when adding coordinate segments.
+
 
 
 @subsection dgtal_dconvexity_sec22 Building a set of lattice cells from digital points

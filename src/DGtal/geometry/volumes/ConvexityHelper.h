@@ -474,92 +474,73 @@ namespace DGtal
     PointRange
     computeDegeneratedConvexHullVertices( PointRange& input_points );
 
-    /// Computes the lattice polytope enclosing a triangle in
-    /// dimension 3. Takes care of degeneracies (non distinct points
-    /// or alignment).
-    ///
-    /// @param a any point
-    /// @param b any point
-    /// @param c any point
-    ///
-    /// @param[in] make_minkowski_summable Other constraints are added
-    /// so that we can perform axis aligned Minkowski sums on this
-    /// polytope. Useful for checking full convexity (see
-    /// moduleDigitalConvexity).
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the given triangle.
-    ///
-    /// @warning Implemented only in 3D.
-    static
-    LatticePolytope
-    compute3DTriangle( const Point& a, const Point& b, const Point& c,
-		       bool make_minkowski_summable = false );
+    /// Computes the closed triangle, including its segment and point degeneracies
+    /// in any ambient dimension of at least two.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @param c Third lattice vertex.
+    /// @param make_minkowski_summable Include supports for coordinate segment sums.
+    /// @return The closed convex hull in ambient coordinates.
+    /// @throws std::overflow_error if a primitive constraint cannot be stored.
+    /// @see @ref hc_polytopes
+    static LatticePolytope
+    computeTriangle( const Point& a, const Point& b, const Point& c,
+                     bool make_minkowski_summable = false );
 
-    /// Computes the lattice polytope enclosing an open triangle in
-    /// dimension 3. Takes care of degeneracies (non distinct points
-    /// or alignment).
-    ///
-    /// @param a any point
-    /// @param b any point
-    /// @param c any point
-    ///
-    /// @param[in] make_minkowski_summable Other constraints are added
-    /// so that we can perform axis aligned Minkowski sums on this
-    /// polytope. Useful for checking full convexity (see
-    /// moduleDigitalConvexity).
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the given open triangle
-    /// (i.e. without edges and vertices).
-    ///
-    /// @warning Implemented only in 3D.
-    static
-    LatticePolytope
-    compute3DOpenTriangle( const Point& a, const Point& b, const Point& c,
-			   bool make_minkowski_summable = false );
+    /// Computes the triangle without its edges and vertices
+    /// in any ambient dimension of at least two.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @param c Third lattice vertex.
+    /// @param make_minkowski_summable Include supports for coordinate segment sums.
+    /// @return A polytope with strict boundary constraints. Affinely dependent
+    /// inputs return the default invalid polytope. A valid open polytope
+    /// may contain no lattice points.
+    /// @throws std::overflow_error if a primitive constraint cannot be stored.
+    /// @see @ref hc_polytopes
+    static LatticePolytope
+    computeOpenTriangle( const Point& a, const Point& b, const Point& c,
+                     bool make_minkowski_summable = false );
 
-    /// Computes the lattice polytope enclosing a degenerated
-    /// triangle. The points must be aligned (or non distinct).
-    ///
-    /// @param a any point
-    /// @param b any point
-    /// @param c any point
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the given range of points.
-    static
-    LatticePolytope
-    computeDegeneratedTriangle( const Point& a, const Point& b, const Point& c );
-
-
-    /// Computes the lattice polytope enclosing a segment.
-    ///
-    /// @param a any point
-    /// @param b any point
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the closed segment
-    /// `[a,b]`. It is always Minkowski summable.
-    ///
-    /// @warning Implemented only in 3D.
-    static
-    LatticePolytope
+    /// Computes the summable closed segment, including a singleton
+    /// in any ambient dimension of at least two.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @return The closed convex hull in ambient coordinates.
+    /// @throws std::overflow_error if a primitive constraint cannot be stored.
+    /// @see @ref hc_polytopes
+    static LatticePolytope
     computeSegment( const Point& a, const Point& b );
 
-    /// Computes the lattice polytope enclosing an open segment.
-    ///
-    /// @param a any point
-    /// @param b any point
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the open segment
-    /// `]a,b[`. It is always Minkowski summable.
-    ///
-    /// @warning Implemented only in 3D.
-    static
-    LatticePolytope
+    /// Computes the segment without its endpoints
+    /// in any ambient dimension of at least two.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @return A polytope with strict boundary constraints. Affinely dependent
+    /// inputs return the default invalid polytope. A valid open polytope
+    /// may contain no lattice points.
+    /// @throws std::overflow_error if a primitive constraint cannot be stored.
+    /// @see @ref hc_polytopes
+    static LatticePolytope
     computeOpenSegment( const Point& a, const Point& b );
+
+    /// @deprecated Use computeTriangle in every dimension.
+    [[deprecated("Use computeTriangle instead")]]
+    static LatticePolytope
+    compute3DTriangle(const Point& a, const Point& b, const Point& c, bool summable=false)
+    { return computeTriangle(a,b,c,summable); }
+
+    /// @deprecated Use computeOpenTriangle in every dimension.
+    [[deprecated("Use computeOpenTriangle instead")]]
+    static LatticePolytope
+    compute3DOpenTriangle(const Point& a, const Point& b, const Point& c, bool summable=false)
+    { return computeOpenTriangle(a,b,c,summable); }
+
+    /// @deprecated Use computeTriangle in every dimension.
+    [[deprecated("Use computeTriangle instead")]]
+    static LatticePolytope
+    computeDegeneratedTriangle(const Point& a, const Point& b, const Point& c)
+    { return computeTriangle(a,b,c,true); }
 
     /// @}
 
