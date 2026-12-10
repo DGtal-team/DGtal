@@ -9,7 +9,8 @@
   - Fix docker compilation issue.
   (Bertrand Kerautret,  [#1861](https://github.com/DGtal-team/DGtal/pull/1861))
 
-
+- *Documentation*
+  - Fix documentation warning (Jacques-Olivier Lachaud, [#1865](https://github.com/DGtal-team/DGtal/pull/1865))
 
 - *build*
   - Add an option to use local boost version instead of fetching it with CPM.
