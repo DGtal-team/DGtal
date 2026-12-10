@@ -40,6 +40,11 @@ input sets of points exactly. You may also use class
 GenericLatticeConvexHull to compute the convex hull of non full
 dimensional sets. See  \ref dgtal_quickhull_sec4
 
+@note Since version 2.2.1, specialized 2D and 3D convex hull
+algorithms are available, see ConvexityHelper \ref
+dgtal_quickhull_sec3 for the automatic selection of the best convex
+hull algorithms depending on data and dimension.
+
 @section dgtal_quickhull_sec1 The QuickHull convex hull algorithm
 
 The objective of the QuickHull algorithm is to compute the convex hull
@@ -71,14 +76,12 @@ range throughout the computation, including lifting and height tests.
 
 @subsection qh_batches Adding points in batches
 
-After a successful full-dimensional computation, call
-`hull.addPoints(batch, true)` and check its Boolean result. The second
-argument reuses equal converted points. Its default is false. Input
-indices continue after the preceding batch. Existing point mappings
-survive, but obtain vertex and facet indices again after each update.
-The previous completion stage is restored on success. Rebuild after
-a geometric failure. For lower-dimensional inputs see
-@ref dgtal_quickhull_sec4.
+QuickHull is also an **incremental** algorithm since 2.2.1. After a
+successful full-dimensional computation, you can update the convex
+hull with new batches of points. Just call QuickHull::addPoints and
+check its Boolean result for success. Depending on the second
+argument, duplicated points may or may not be removed. For
+lower-dimensional inputs see @ref dgtal_quickhull_sec4.
 
 @section dgtal_quickhull_sec2 Convex hull and Delaunay cell complex
 
@@ -692,13 +695,13 @@ affine dimensions.
 
 @subsection dgtal_quickhull_generic_count Counting lattice points
 
-Since 2.3, the reduced hull and its counter use saturated lattice
+Since 2.2.1, the reduced hull and its counter use saturated lattice
 coordinates. The change of coordinates gives a bijection between
 the ambient integer points of the affine span and \f$\mathbb Z^r\f$.
 The resulting counts are exact within the supported integer range.
 Full-dimensional hulls use the ambient lattice directly.
 
-Before 2.3, a reduced projection could change the lattice being
+Before 2.2.1, a reduced projection could change the lattice being
 counted. Even a projected dilation of 1 only implied that the
 supplied input points had integral projected coordinates.
 

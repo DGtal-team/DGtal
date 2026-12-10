@@ -8,7 +8,25 @@ For the public API and algorithm selection see @ref moduleQuickHull.
 
 @section qh_cone Updating the horizon and cone
 
-@par One height per encountered neighbor
+We tested several optimizations of the original DGtal QuickHull algorithm.
+The table shows which ones the current implementation uses by default
+and how developers can control them. Dimensions refer to the space in
+which QuickHull runs, including any extra lifting coordinate.
+
+| Optimization | 2D and 3D | 4D | 5D and above | Selection |
+|---|---|---|---|---|
+| @ref qh_t1 "T1. Cache facet heights" | On | On | On | Always active |
+| @ref qh_t2 "T2. Merge coplanar pieces by facet index" | On | On | On | Always active |
+| @ref qh_t3 "T3. Combine supporting planes" | On | On | On | Automatic with kernels providing `coneHalfSpace` |
+| @ref qh_t4 "T4. Link new facets by shared points in 3D" | 2D N/A, 3D off | N/A | N/A | Experimental only |
+| @ref qh_t5 "T5. Cache the furthest point" | Off | Off | Off | Experimental only |
+| @ref qh_filter "Filter adjacency candidates by incidence" | N/A | Off | On for 12 to 512 new facets | Constructor argument `minIncidenceFacets` |
+
+The labels T1 to T5 identify the changes introduced by the corresponding
+benchmark variants. See @ref qh_trials for measurements. Only the incidence
+filter has a runtime setting in QuickHull.
+
+@subsection qh_t1 T1. One height per encountered neighbor
 For an outside apex P, traverse the connected patch of positive and
 zero height facets. Record every edge of the adjacency graph crossing
 to a strictly negative facet. These ordered pairs encode the horizon.
@@ -19,7 +37,18 @@ compaction or a new batch. Traversal costs one scan of the incident
 neighbor lists. Scratch memory scales with the highest facet index
 encountered, including deleted slots.
 
-@par Constructing an oriented support
+@subsection qh_t2 T2. Combining coplanar pieces
+Two distinct horizon ridges in one new support plane span at least
+dimension d-1. Their old supporting face is therefore a facet in that
+plane and contains P in its affine hull. Its index uniquely identifies
+the tangent extension. Store the first replacement index there, union
+subsequent sorted ridge lists with its incidence list and attach each
+retained neighbor. This removes pairwise plane searches. Repeated unions
+still cost time proportional to the lists merged. Parallel supports
+with different offsets remain distinct. The on_set records construction
+incidences and can contain non-extreme points.
+
+@subsection qh_t3 T3. Constructing an oriented support
 Write the two affine heights as \f$f,g\f$, nonpositive inside, with
 \f$a=f(P)\geq0>b=g(P)\f$. The form
 \f[ h=a g-b f \f]
@@ -35,18 +64,26 @@ range analysis. Custom kernels without coneHalfSpace use the geometric
 basis construction. An affinely dependent prefix can occur even on a
 valid ridge. Select independent witnesses before computing its plane.
 
-@par Combining coplanar pieces
-Two distinct horizon ridges in one new support plane span at least
-dimension d-1. Their old supporting face is therefore a facet in that
-plane and contains P in its affine hull. Its index uniquely identifies
-the tangent extension. Store the first replacement index there, union
-subsequent sorted ridge lists with its incidence list and attach each
-retained neighbor. This removes pairwise plane searches. Repeated unions
-still cost time proportional to the lists merged. Parallel supports
-with different offsets remain distinct. The on_set records construction
-incidences and can contain non-extreme points.
+QuickHull checks at compile time whether the kernel provides
+`coneHalfSpace`. ConvexHullCommonKernel provides it.
 
-@par Adjacency and incidence filtering
+@subsection qh_t4 T4. Linking new facets in three dimensions
+
+Every new facet contains the apex. In 3D, two distinct new facets sharing
+another point share an edge. The prototype groups facets by this second
+point, then sorts and removes duplicate pairs because several collinear
+points can identify the same edge. The measured benefit depended on the
+input. This variant remains available in the benchmark only.
+
+@subsection qh_t5 T5. Caching the furthest point
+
+During redistribution the prototype records the first point attaining
+the maximum height for each facet. This saves a later scan but requires
+additional bookkeeping when addPoints changes the candidate sets.
+The measured gains were small and inconsistent. T5 remains experimental.
+The 3D benchmark also tests T4 and T5 together as T6.
+
+@subsection qh_filter Adjacency and incidence filtering
 New facets share P. Adjacency requires at least d-2 other shared indices.
 Count common incidences to reject impossible pairs before intersecting
 lists. Passing this test still requires affine rank d-2. In 4D seek
@@ -56,15 +93,25 @@ least five (including the extra lifted coordinate). The third constructor
 argument sets the lower threshold, with zero disabling filtering.
 Large cones bypass the bounded pair counters. See @ref dgtal_quickhull_incidence.
 
+The threshold applies separately to each cone. In 4D a positive threshold
+opts into filtering. Above 512 new facets the usual adjacency test runs
+regardless of the threshold. Disabling the filter preserves the rank test.
+
+@code{.cpp}
+// Given a kernel of type Kernel. The second argument is the trace level.
+DGtal::QuickHull<Kernel> automatic(kernel);
+DGtal::QuickHull<Kernel> disabled(kernel, 0, 0);
+DGtal::QuickHull<Kernel> wheneverApplicable(kernel, 0, 1);
+DGtal::QuickHull<Kernel> fromTwentyFacets(kernel, 0, 20);
+@endcode
+
 @section qh_trials Isolating the changes
 
-Historical paired prototype speedups with incidence filtering, in order
-of introduction. A ratio above one favors the added change. T1 caches
-heights, T2 identifies tangent facets by index, T3 combines planes and
-T5 additionally caches the furthest point. Production also avoids
-temporary tangent duplicates. The 3D chaining experiment varied by
-input and the maximum cache requires maintenance across batches.
-Neither is enabled. See cone/benchmarkCone.md for the full experiment.
+The paired prototype timings below include incidence filtering.
+Each column i/j reports the time for Ti divided by the time for Tj.
+A ratio above one favors Tj. T0 is the reference implementation.
+T1, T2 and T3 accumulate changes in order. T5 adds the maximum cache
+directly to T3. Production also avoids temporary tangent duplicates.
 
 | Input | 0/1 | 1/2 | 2/3 | 3/5 |
 |---|---:|---:|---:|---:|
@@ -105,8 +152,7 @@ median over seeds 17, 41 and 73 of seven calls after warm-up on one
 AMD EPYC 9V74 logical CPU with GCC 14.2 and C++20 at -O3. Speedup is the
 ratio of medians. These boxes favor line reduction. Projection and index
 recovery can account for much of the remaining cost in reduced rank.
-See benchmarkGenericRank.cpp and benchmarkGenericRank.csv in
-tests/benchmarks/geometry/tools.
+See benchmarkGenericRank.cpp.
 
 | Ambient | Rank | N | Before (ms) | After (ms) | Speedup |
 | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -186,7 +232,6 @@ Outside the timer the driver checks agreement between the two vertex
 lists and compares complete facet vertex sets and symmetric adjacency
 after canonical renumbering. All 147 inputs agreed between QuickHull and
 CGAL. Auto also agreed on the 78 inputs in dimensions two and three.
-See tests/benchmarks/geometry/tools/reproduceQuickHull.md for commands.
 
 @par Reading the results
 On the 3D box with 19683 points, automatic selection reduces the indexed
@@ -487,8 +532,7 @@ use their own inputs and timing protocol. CGAL was not timed in this series.
 
 The largest gains occur on the tested 5D and 6D clouds. Gains on balls
 are smaller. The 4D results are close enough that the extra counting
-can outweigh the saved intersections. See `benchmarkIncidence.cpp`
-and `benchmarkIncidence.csv` in the same benchmark directory.
+can outweigh the saved intersections. See `benchmarkIncidence.cpp`.
 
 */
 }

@@ -431,8 +431,12 @@ namespace DGtal
     /// Facet and vertex indices may change.
     /// @tparam InputPoint A point type accepted by the kernel's makeInput.
     /// @param input_points The batch to insert.
-    /// @param remove_duplicates Reuse indices of equal converted points,
-    /// including duplicates within the batch.
+    /// @param remove_duplicates If true, discard incoming points that,
+    /// after conversion by the kernel, coincide with previously stored
+    /// points or with earlier points in the same batch. Existing points
+    /// and their indices remain unchanged. Duplicate inputs are mapped
+    /// to the corresponding existing point through input2comp.
+    /// If false, append all incoming points.
     /// @return True on success, with the original completion stage restored.
     /// Returns false without changes if the current stage is unsuitable.
     /// A failed geometric update leaves the hull in an error state.
