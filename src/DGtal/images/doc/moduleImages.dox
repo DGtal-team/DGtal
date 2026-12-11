@@ -214,7 +214,7 @@ At construction all the needed space is allocated
 and filled with a default value (0) in \f$ O(n) \f$ space and time.
 After that, you can access to the value associated
 to any point at any time. Each access for reading (`operator()`)
-or writing ('setValue`) values is in \f$ O(1) \f$.
+or writing (`setValue`) values is in \f$ O(1) \f$.
 
 The (constant) range of this class only used the built-in iterators
 of the underlying STL vector. It is therefore a fast way of
