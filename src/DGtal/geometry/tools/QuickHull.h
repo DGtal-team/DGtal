@@ -169,14 +169,25 @@ namespace DGtal
       IndexRange on_set;
       Index below; ///< index of point that is below this facet
 
+      /// Default-construct the facet.
       Facet() = default;
+      /// Copy the supporting half-space, incidences and point assignments.
       Facet( const Facet& ) = default;
+      /// Move-construct the facet from another facet.
       Facet( Facet&& ) = default;
+      /// Move-assign the facet data.
+      /// @return A reference to this facet.
       Facet& operator=( Facet&& ) = default;
+      /// Copy-assign the facet data.
+      /// @return A reference to this facet.
       Facet& operator=( const Facet& ) = default;
+      /// Construct a facet on an oriented supporting plane.
+      /// @param[in] aH Supporting half-space containing the hull.
+      /// @param[in] b Index of a point strictly below the plane.
       Facet( const HalfSpace& aH, Index b )
         : H( aH ), below( b ) {}
 
+      /// Reset the half-space, empty all index lists and clear the below-point index.
       void clear()
       {
         H = HalfSpace();
@@ -185,11 +196,15 @@ namespace DGtal
         on_set.clear();
         below = UNASSIGNED;
       }
+      /// Record an incident point if its index is absent.
+      /// @param[in] p Computational point index.
       void addPointOn( Index p )
       {
         const auto it = std::find( on_set.cbegin(), on_set.cend(), p );
         if ( it == on_set.cend() ) on_set.push_back( p );
       }
+      /// Write the plane, incidence lists and outside-set size.
+      /// @param[in,out] out Destination stream.
       void display( std::ostream& out ) const
       {
         const auto N = H.internalNormal();
@@ -203,11 +218,15 @@ namespace DGtal
         out << " }]" << std::endl;
       }
 
+      /// Add a neighbor if its index is absent.
+      /// @param[in] n Neighbor facet index.
       void addNeighbor( Index n )
       {
         const auto it = std::find( neighbors.cbegin(), neighbors.cend(), n );
         if ( it == neighbors.cend() ) neighbors.push_back( n );
       }
+      /// Remove a neighbor if present.
+      /// @param[in] n Neighbor facet index.
       void subNeighbor( Index n )
       {
         auto it = std::find( neighbors.begin(), neighbors.end(), n );
@@ -216,6 +235,8 @@ namespace DGtal
           neighbors.pop_back();
         }
       }
+      /// Exchange all facet data.
+      /// @param[in,out] other Facet to exchange with this one.
       void swap( Facet& other )
       {
         if ( this != &other ) {
@@ -226,6 +247,7 @@ namespace DGtal
           std::swap( below, other.below );
         }
       }
+      /// @return Bytes reserved by the three index vectors, based on their capacities.
       Size variableMemory() const
       {
         Size M = 0;
@@ -269,7 +291,7 @@ namespace DGtal
     /// Enables counters for a separate, instrumented run.
     void enableAdjacencyStatistics() { myAdjacencyStatistics.emplace(); }
 
-    /// Returns statistics if collection has been enabled.
+    /// @return The collected counters, or an empty optional if collection is disabled.
     const std::optional<AdjacencyStatistics>& adjacencyStatistics() const
     { return myAdjacencyStatistics; }
 
@@ -431,12 +453,9 @@ namespace DGtal
     /// Facet and vertex indices may change.
     /// @tparam InputPoint A point type accepted by the kernel's makeInput.
     /// @param input_points The batch to insert.
-    /// @param remove_duplicates If true, discard incoming points that,
-    /// after conversion by the kernel, coincide with previously stored
-    /// points or with earlier points in the same batch. Existing points
-    /// and their indices remain unchanged. Duplicate inputs are mapped
-    /// to the corresponding existing point through input2comp.
-    /// If false, append all incoming points.
+    /// @param[in] remove_duplicates If true, skip converted points already stored
+    /// or seen earlier in this batch and map each input to its stored index.
+    /// If false, append every converted point.
     /// @return True on success, with the original completion stage restored.
     /// Returns false without changes if the current stage is unsuitable.
     /// A failed geometric update leaves the hull in an error state.
@@ -643,7 +662,7 @@ namespace DGtal
       return computeSimplexConfiguration( *myAffineSimplex );
     }
 
-    /// Returns a maximal affine simplex when its indices are known.
+    /// @return A maximal affine simplex when its indices are known.
     /// Indices refer to the processed points, after deduplication if requested.
     /// An engaged empty range denotes an empty input. A disengaged result
     /// means the rank has not been determined.
@@ -858,6 +877,7 @@ namespace DGtal
     /// the convex hull. It can take a long time since its complexity
     /// is \f$ O(n f ) \f$, where \a n is the number of input points
     /// and \a f the number of facets.
+    /// @return True if the construction stage, processed points, hull and facets pass their checks.
     bool check()
     {
       bool ok = true;
@@ -1093,17 +1113,21 @@ namespace DGtal
     };
 
     /// Process one queue entry with independent scratch storage.
+    /// @param[in,out] Q Pending facet indices. Processing may enqueue new facets.
+    /// @return True if an entry was handled or skipped. False if the queue was
+    /// empty on entry or hull construction failed.
     bool processFacet( std::queue<Index>& Q )
     {
       std::vector<HorizonVisit> visits;
       return processFacet( Q, visits );
     }
 
-    /// @param[in,out] Q a queue of facet index to process. which is
-    /// updated by the method.
+    /// Process one queue entry using the supplied traversal workspace.
+    /// @param[in,out] Q Pending facet indices. Processing may enqueue new facets.
     /// @param[in,out] visits Scratch storage shared across this batch.
     ///
-    /// @return 'true' if there is still work to do, 'false' when finished
+    /// @return True if an entry was handled or skipped. False if the queue was
+    /// empty on entry or hull construction failed.
     ///
     /// @note Core of Quickhull algorithm.
     bool processFacet( std::queue< Index >& Q, std::vector<HorizonVisit>& visits )
@@ -1316,6 +1340,7 @@ namespace DGtal
     }
 
     /// @return true if the facet is valid
+    /// @param[in] f Index of the facet whose incidences and neighbors are checked.
     bool checkFacet( Index f ) const
     {
       const Facet& F = facets[ f ];
@@ -1405,6 +1430,7 @@ namespace DGtal
     /// @param if1 a valid facet index
     /// @param if2 a valid facet index
     /// @pre the two facets should be distinct and parallel
+    /// @return Index if2, for subsequent deletion by the caller.
     Index mergeParallelFacets( const Index if1, const Index if2 )
     {
       Facet& f1 = facets[ if1 ];
@@ -1443,6 +1469,8 @@ namespace DGtal
     /// Connects the new facets in their original pair order.
     /// All of them contain apex, so an adjacent pair must share another
     /// d-2 point indices before the exact neighbor predicate can succeed.
+    /// @param[in] fresh Indices of the newly created cone facets.
+    /// @param[in] apex Computational index of their common apex point.
     void connectNewFacets( const IndexRange& fresh, Index apex )
     {
       const Size n = fresh.size();
@@ -1507,6 +1535,10 @@ namespace DGtal
     /// @param if2 a valid facet index
     ///
     /// @return 'true' if the common points span a ridge of dimension d-2.
+    /// @param[in,out] evaluatedRank Optional statistics flag. The method sets it
+    /// to true when it tests a minor in 4D or computes affine rank in higher
+    /// dimensions. Initialize it to false to measure this call. Pass nullptr
+    /// to omit this information.
     bool areFacetsNeighbor( const Index if1, const Index if2,
                             bool* evaluatedRank = nullptr ) const
     {
@@ -1752,14 +1784,10 @@ namespace DGtal
       return result;
     }
 
-    /// Computes the initial configuration induced by the given full
-    /// dimensional simplex. Follows Status::InputInitialized and and
-    /// terminate with Status::SimplexCompleted if everything went
-    /// well.
-    ///
-    /// @return 'true' iff the input data contains d+1 points in general
-    /// position, the object has then the status SimplexCompleted, otherwise
-    /// returns 'false' and the status is NotFullDimensional.
+    /// Build the initial facets and assign points to their outside sets.
+    /// @param[in] full_simplex Indices of dimension + 1 affinely independent
+    /// computational points defining the initial full-dimensional simplex.
+    /// @return True if the resulting stage is Status::SimplexCompleted.
     bool computeSimplexConfiguration( const IndexRange& full_simplex )
     {
       assignment = std::vector< Index >( points.size(), UNASSIGNED );

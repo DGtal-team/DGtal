@@ -437,8 +437,8 @@ namespace DGtal
   /// @code
   /// #include <iostream>
   /// #include <type_traits>
-#include <utility>
-#include <vector>
+  /// #include <utility>
+  /// #include <vector>
   /// #include "DGtal/base/Common.h"
   /// #include "DGtal/kernel/SpaceND.h"
   /// #include "DGtal/geometry/tools/AffineGeometry.h"

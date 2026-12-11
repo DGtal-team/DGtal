@@ -762,7 +762,7 @@ TEST_CASE( "Cone planes widen products before primitive reduction", "[quickhull]
   const auto h = kernel.coneHalfSpace(f1,f2,k,-k);
   CHECK( h.internalNormal() == Point(1,1) );
   CHECK( h.internalIntercept() == 2*k );
-  CHECK( kernel.equal(kernel.coneHalfSpace(f1,f2,0,-1),f) );
+  CHECK( kernel.equal(kernel.coneHalfSpace(f1,f2,0,-1),f1) );
   // Moving the apex one unit destroys the common factor.
   CHECK_THROWS_AS( kernel.coneHalfSpace(f1,f2,k,1-k), std::overflow_error );
 }
