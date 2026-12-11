@@ -792,7 +792,6 @@ insertKPoints( PointSet& pts_set, const Point& alpha_shift ) const
 {
   BoundedLatticePolytopeCounter<Space> C( *this );
   Dimension a = C.longestAxis();
-  Integer nb  = 0;
   Point lo    = D.lowerBound();
   Point hi    = D.upperBound();
   hi[ a ]     = lo[ a ];

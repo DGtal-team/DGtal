@@ -155,7 +155,7 @@ namespace DGtal
     static const Size  dimension  = Point::dimension;
 
     /// Label for points that are not assigned to any facet.
-    enum { UNASSIGNED = (Index) -1 };
+    static constexpr Index UNASSIGNED = (std::numeric_limits<Index>::max)();
 
     /// A facet is d-1 dimensional convex cell lying on the boundary
     /// of a full dimensional convex set. Its supporting hyperplane
