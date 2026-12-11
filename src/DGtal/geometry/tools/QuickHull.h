@@ -137,6 +137,7 @@ namespace DGtal
   /// extends tangent facets by index. Kernels providing coneHalfSpace
   /// construct the remaining planes directly from adjacent half-spaces.
   /// See @ref moduleQuickHullDeveloper for invariants and measurements.
+  ///
   /// @tparam TKernel any type of QuickHull kernel, like ConvexHullIntegralKernel.
   template < typename TKernel >
   struct QuickHull
@@ -301,7 +302,8 @@ namespace DGtal
     /// @param[in] minIncidenceFacets Minimum number of new facets for
     /// the incidence filter (dimensions 4 and above, at most 512 new facets).
     /// Zero disables it. The default is 12 from dimension 5 and zero below.
-    QuickHull( const Kernel& K_ = Kernel(), int dbg = 0, Size minIncidenceFacets = (dimension >= 5 ? 12 : 0) )
+    QuickHull( const Kernel& K_ = Kernel(), int dbg = 0,
+               Size minIncidenceFacets = (dimension >= 5 ? 12 : 0) )
       : kernel( K_ ), debug_level( dbg ), myStatus( Status::Uninitialized ),
         myMinIncidenceFacets( minIncidenceFacets )
     {}
@@ -467,7 +469,7 @@ namespace DGtal
       if ( target < Status::FacetsCompleted || target > Status::AllCompleted )
         return false;
       if ( input_points.empty() ) return true;
-
+      // Prepare batch from input_points (may remove duplicates).
       std::vector<Point> batch;
       IndexRange inputToBatch, batchToInput;
       kernel.makeInput( batch, inputToBatch, batchToInput, input_points, false );
@@ -479,6 +481,7 @@ namespace DGtal
       if ( remove_duplicates )
         {
           std::map<Point, Index> indices;
+          // inserts new index if it was not already inserted.
           for ( Index p = 0; p < firstPoint; ++p ) indices.try_emplace( points[p], p );
           for ( Index p = 0; p < batch.size(); ++p )
             {
@@ -486,6 +489,7 @@ namespace DGtal
               oldOrNew[p] = it->second;
               if ( inserted )
                 {
+                  // this point will be processed if it is a new point.
                   newPoints.push_back( std::move( batch[p] ) );
                   newRepresentatives.push_back( firstInput + batchToInput[p] );
                 }
@@ -493,6 +497,7 @@ namespace DGtal
         }
       else
         {
+          // All points are processed in this case, even if they are duplicates.
           newPoints.swap( batch );
           for ( Index p = 0; p < newPoints.size(); ++p ) oldOrNew[p] = firstPoint + p;
           newRepresentatives.swap( batchToInput );
@@ -505,6 +510,7 @@ namespace DGtal
                          std::make_move_iterator( newPoints.end() ) );
           comp2input.insert( comp2input.end(), newRepresentatives.begin(), newRepresentatives.end() );
           for ( const auto p : inputToBatch ) input2comp.push_back( oldOrNew[p] );
+          // place all new points above already computed facets.
           assignment.resize( points.size(), UNASSIGNED );
           bool expands = false;
           for ( Index p = firstPoint; p < points.size(); ++p )
@@ -521,7 +527,7 @@ namespace DGtal
             }
 
           if ( ! expands )
-            {
+            { // the new batch was included in the convex hull, nothing has changed.
               if ( target >= Status::VerticesCompleted )
                 {
                   p2v.resize( points.size(), UNASSIGNED );
@@ -529,9 +535,12 @@ namespace DGtal
                 }
               return true;
             }
-
+          // otherwise finish convex hull computation.
           p2v.clear();
           v2p.clear();
+          // restarts as if the initial simplex was computed, but it
+          // means here that we start from the current polytope, with
+          // the new points above some facets.
           myStatus = Status::SimplexCompleted;
           return computeConvexHull( target );
         }
@@ -1207,6 +1216,7 @@ namespace DGtal
           auto& source = visits[f];
           auto base = pointsOnRidge(ridge);
           base.insert( std::lower_bound(base.begin(),base.end(),furthest_v), furthest_v );
+          // a facet has at least dimension points.
           if ( base.size() < dimension )
             {
               myStatus = Status::InvalidRidge;
@@ -1228,7 +1238,7 @@ namespace DGtal
               makeNeighbors( source.extension, g );
               continue;
             }
-
+          // Update the facet geometry, potentially with coneHalfSpace for speed-up.
           const Index below = facets[f].below;
           Facet next;
           if constexpr ( requires { kernel.coneHalfSpace( facets[f].H, facets[g].H,
@@ -1606,7 +1616,8 @@ namespace DGtal
           return false;
         }
       else
-        {
+        { // in dimension 2 and 3, counting common points suffice to
+          // determine the affine dimension.
           Index nb = 0;
           for ( Index i1 = 0, i2 = 0; i1 < f1.on_set.size() && i2 < f2.on_set.size(); )
             {
