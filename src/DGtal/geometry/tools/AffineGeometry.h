@@ -513,6 +513,8 @@ namespace DGtal
     std::vector< Size >
     affineSubset( const std::vector<TInputPoint>& X, const double tolerance = 1e-12 )
     {
+      // Use common method to find an affine subset within a range or
+      // a subset of a range.
       return affineSubsetImpl( X, X.size(), []( Size i ) { return i; }, tolerance );
     }
 
@@ -543,6 +545,8 @@ namespace DGtal
                   const TIndexRange& I,
                   const double tolerance = 1e-12 )
     {
+      // Use common method to find an affine subset within a range or
+      // a subset of a range.
       return affineSubsetImpl( X, I.size(), [&I]( Size i ) { return I[ i ]; },
                                tolerance );
     }
@@ -559,6 +563,8 @@ namespace DGtal
     affineSubsetWithPivots( const std::vector<TInputPoint>& X,
                             const double tolerance = 1e-12 )
     {
+      // Use common method to find an affine subset within a range or
+      // a subset of a range.
       Sizes pivots;
       auto chosen = affineSubsetImpl( X, X.size(), []( Size i ) { return i; },
                                       tolerance, &pivots );
@@ -567,6 +573,14 @@ namespace DGtal
 
   private:
     /// Runs the same elimination for contiguous and indexed input ranges.
+    /// @tparam TInputPoint the type of input point.
+    /// @tparam IndexAt the type for a map index to index.
+    /// @return the simplex indices within \a X that form an affine subset (as indices).
+    /// @param[in] X the range of input points.
+    /// @param[in] size the size of the subset of indices to look for the affine subset.
+    /// @param[in] indexAt the map giving the subset of X for the search.
+    /// @param[in] tolerance the absolute zero threshold for floating-point pivots.
+    /// @param[in,out] pivots a pointer on a vector of indices which stores the pivot columns in elimination order.
     template <typename TInputPoint, typename IndexAt>
     static Sizes affineSubsetImpl( const std::vector<TInputPoint>& X, Size size,
                                   IndexAt indexAt, double tolerance,
@@ -878,8 +892,12 @@ namespace DGtal
     }
 
   private:
-    /// Tests for a nonzero component without computing an absolute value
-    /// or a squared norm in the integer coordinate type.
+    /// Tests for a nonzero component (faster than computing an absolute value
+    /// or a squared norm in the integer coordinate type).
+    /// @return true if \a w has at least one non-zero component.
+    /// @param[in] w the input vector.
+    /// @param[in] tolerance the accepted oo-norm below which the vector is
+    /// null (used only for points with float/double coordinates).
     static bool hasNonZeroComponent( const Point& w, double tolerance )
     {
       for ( const auto& coordinate : w )
@@ -1077,6 +1095,7 @@ namespace DGtal
     static
     Point simplifiedVector( Point v )
     {
+      // decide at compile-time if vector is float/double or integral.
       if constexpr ( std::is_floating_point<Scalar>::value )
         {
           // Scale before squaring to avoid overflow or underflow in the norm.
