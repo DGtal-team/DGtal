@@ -755,7 +755,6 @@ getKPoints( std::vector<Point>& pts, const Point& alpha_shift ) const
   pts.clear();
   BoundedLatticePolytopeCounter<Space> C( *this );
   Dimension a = C.longestAxis();
-  Integer nb  = 0;
   Point lo    = D.lowerBound();
   Point hi    = D.upperBound();
   hi[ a ]     = lo[ a ];
