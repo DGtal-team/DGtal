@@ -99,7 +99,11 @@ namespace DGtal::detail
       return best;
     }
 
-    /// Groups points by their fixed coordinates and scans each planar hull.
+    /// Groups points by their fixed coordinates and scans each planar
+    /// hull.  This method tries to send as few as possible points to
+    /// the convex hull algorithm, by removing points lying in between
+    /// others. It is called for dense set of points.
+    ///
     /// @param points The input cloud, taken by value for in-place sorting.
     /// @param x,y The planar coordinates, in lexicographic sort order.
     /// @param packedRows True when points are distinct and already ordered
@@ -137,6 +141,7 @@ namespace DGtal::detail
       if ( !packedRows )
         points.erase( std::unique( points.begin(), points.end() ), points.end() );
 
+      // Process sorted points (which may belong to one or several slices).
       PointRange result;
       for ( auto first = points.cbegin(); first != points.cend(); )
         {
@@ -146,19 +151,23 @@ namespace DGtal::detail
             result.insert( result.end(), first, last );
           else if constexpr ( std::is_integral_v<Integer> && std::is_signed_v<Integer> && sizeof(Integer) <= 8 )
             {
+              // choose integer depending on the size of the slice.
               if ( narrowSlice( first, last, x, y ) )
                 appendHull<std::int64_t>( result, first, last, x, y );
               else
                 appendHull<Exact>( result, first, last, x, y );
             }
           else
+            // input uses big integers in exact arithmetic.
             appendHull<Exact>( result, first, last, x, y );
           first = last;
         }
       return result;
     }
 
-    /// Select a final QuickHull input from ordered interval endpoints.
+    /// Select a final QuickHull input from ordered interval
+    /// endpoints, in the case of 3D input points.
+    ///
     /// @param[in] ends Distinct line extrema in transverse lexicographic order.
     /// @param[in] packing Axis along which the intervals are stored.
     /// @return The endpoints or their slice vertices, with the same convex hull.
@@ -167,7 +176,9 @@ namespace DGtal::detail
     static PointRange spatialExtrema( PointRange ends, Dimension packing )
       requires (dimension == 3)
     {
+      // In 3D, if the number of points is < 64, process directly with them.
       if ( ends.size() < 64 ) return ends;
+      // Otherwise, computes the widest 2D box including the given axis \a packing.
       const Dimension x = widestTransverseAxis(ends, packing);
       const Dimension z = 3 - x - packing;
       Point low = ends.front(), high = low;
@@ -176,8 +187,11 @@ namespace DGtal::detail
           low = low.inf(p);
           high = high.sup(p);
         }
+      // Computes its size S = W0 * W1
       const Exact lines = (Exact(high[x]) - low[x] + 1) * (Exact(high[z]) - low[z] + 1);
+      // If S is large (points are scattered), process with points
       if ( lines > Exact(50) * ends.size() ) return ends;
+      // Otherwise tries to remove interior points before processing with convex hull.
       return reduce( std::move(ends), x, packing, true );
     }
 
@@ -202,6 +216,7 @@ namespace DGtal::detail
     {
       if ( axes ) checkAxes( (*axes)[0], (*axes)[1] );
       if ( points.empty() ) return PointRange{};
+      // process directly to convex hull computation for a small number of points.
       if ( !axes && points.size() < 64 ) return std::nullopt;
       Point low = points.front(), high = low;
       for ( const auto& p : points )
@@ -218,8 +233,11 @@ namespace DGtal::detail
       const Dimension x = axes ? (*axes)[0] : order[1];
       const Dimension y = axes ? (*axes)[1] : order[2];
       const Dimension z = 3 - x - y;
+      // compute the size S = W0 * W1 (widest 2d projection of the bounding box)
       const Exact lines = width[z] * width[x];
+      // if points are too scattered, process directly to convex hull computation
       if ( !axes && lines > Exact(50) * points.size() ) return std::nullopt;
+      // otherwise, either reduce the number of points before convex hull computation
       if constexpr ( std::is_integral_v<Integer> && std::is_signed_v<Integer>
                      && sizeof(Integer) <= 8 )
         if ( lines <= points.size() && lines <= (1u << 20) )
@@ -228,7 +246,7 @@ namespace DGtal::detail
       return reduce( points, x, y );
     }
 
-    /// Select a planar algorithm for an unordered integer cloud.
+    /// Select a planar algorithm for an unordered integer cloud (2D case).
     /// A short transverse span permits direct indexing of line extrema.
     /// Each discarded point lies between two retained points on its line.
     /// Restore the canonical counterclockwise cycle after exchanging axes.
@@ -263,6 +281,7 @@ namespace DGtal::detail
                 Integer low = std::numeric_limits<Integer>::max();
                 Integer high = std::numeric_limits<Integer>::lowest();
               };
+              // add point to its line.
               std::vector<Line> lines( span(x) + 1 );
               for ( const auto& p : points )
                 {
@@ -270,6 +289,7 @@ namespace DGtal::detail
                   line.low = std::min( line.low, p[y] );
                   line.high = std::max( line.high, p[y] );
                 }
+              // compute all extrema
               PointRange extrema;
               extrema.reserve( std::min( points.size(), 2 * lines.size() ) );
               for ( std::size_t i = 0; i < lines.size(); ++i )
@@ -279,6 +299,7 @@ namespace DGtal::detail
                   Point p;
                   p[x] = Integer( std::int64_t(lo[x]) + std::int64_t(i) );
                   p[y] = line.low;
+                  // there may be one or two extrema per line.
                   extrema.push_back( p );
                   if ( line.low != line.high )
                     {
@@ -286,6 +307,7 @@ namespace DGtal::detail
                       extrema.push_back( p );
                     }
                 }
+              // get convex hull
               auto hull = reduce( std::move(extrema), x, y, true );
               if ( x == 1 )
                 {
@@ -367,6 +389,7 @@ namespace DGtal::detail
           return false;
         };
       if ( std::is_sorted( points.begin(), points.end(), less ) ) return;
+      // radix sort if it fits 64 bit integers.
       if constexpr ( std::is_integral_v<Integer> && std::is_signed_v<Integer> && sizeof(Integer) <= 8 )
         {
           using Unsigned = std::make_unsigned_t<Integer>;
@@ -404,6 +427,7 @@ namespace DGtal::detail
             }
         }
       else
+        // std::sort otherwise.
         std::sort( points.begin(), points.end(), less );
     }
 
@@ -434,6 +458,8 @@ namespace DGtal::detail
     static void appendHull( PointRange& out, Iterator first, Iterator last,
                             Dimension x, Dimension y )
     {
+      // standard determinant computation in 2d to test whether b is
+      // not to the left of c from the point of view of a.
       const auto nonLeft = [&]( const Point& a, const Point& b, const Point& c )
         {
           const Wide abx = Wide(b[x]) - Wide(a[x]);
