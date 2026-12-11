@@ -756,15 +756,15 @@ TEST_CASE( "Cone planes widen products before primitive reduction", "[quickhull]
   Kernel kernel;
   const int64_t k = 4000000000LL;
   const std::vector<Point> points{{k,k},{k,k-1},{k-1,k},{k-1,k-1}};
-  const auto f = kernel.compute(points, {0,1}, 3);
-  const auto g = kernel.compute(points, {0,2}, 3);
+  const auto f1 = kernel.compute(points, {0,1}, 3);
+  const auto f2 = kernel.compute(points, {0,2}, 3);
   // x <= k and y <= k. Both intercept products exceed signed 64 bits.
-  const auto h = kernel.coneHalfSpace(f,g,k,-k);
+  const auto h = kernel.coneHalfSpace(f1,f2,k,-k);
   CHECK( h.internalNormal() == Point(1,1) );
   CHECK( h.internalIntercept() == 2*k );
-  CHECK( kernel.equal(kernel.coneHalfSpace(f,g,0,-1),f) );
+  CHECK( kernel.equal(kernel.coneHalfSpace(f1,f2,0,-1),f) );
   // Moving the apex one unit destroys the common factor.
-  CHECK_THROWS_AS( kernel.coneHalfSpace(f,g,k,1-k), std::overflow_error );
+  CHECK_THROWS_AS( kernel.coneHalfSpace(f1,f2,k,1-k), std::overflow_error );
 }
 
 TEST_CASE( "Tangent cube faces extend once across consecutive batches", "[quickhull][cone]" )

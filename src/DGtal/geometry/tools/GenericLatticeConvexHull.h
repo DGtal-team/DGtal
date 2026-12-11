@@ -201,6 +201,7 @@ namespace DGtal
                              std::vector<std::vector<Size>>& faces )
       {
         using Slices = LatticeConvexHullBySlices<Point>;
+        // in 2D, use dedicated convex hull on a plane.
         if constexpr ( dimension == 2 )
           {
             const auto cycle = Slices::planar(proj_points);
@@ -212,6 +213,7 @@ namespace DGtal
             for ( Size i = 0; i < n; ++i ) faces[i] = { (i+1)%n, i };
             return true;
           }
+        // in 3D, may use dedicated convex hull by aggregating 2D slices or quick hull.
         if constexpr ( dimension == 3 )
           if ( auto candidates = Slices::spatial(proj_points) )
             {
@@ -240,7 +242,8 @@ namespace DGtal
       /// @return True if the facet supports were obtained.
       bool facetHalfSpaces( std::vector<typename QHull::HalfSpace>& planes )
       {
-        if constexpr ( dimension != 2 ) return hull.getFacetHalfSpaces(planes);
+        if constexpr ( dimension != 2 )
+          return hull.getFacetHalfSpaces(planes);
         else
           {
             Kernel kernel;
@@ -266,7 +269,7 @@ namespace DGtal
         if ( ! facetHalfSpaces( halfSpaces ) || halfSpaces.empty() ) return false;
         for ( const auto& halfSpace : halfSpaces )
           ptr_gen_qhull->appendLiftedFacet( result, halfSpace.internalNormal(),
-                                           halfSpace.internalIntercept() );
+                                            halfSpace.internalIntercept() );
         return true;
       }
 
