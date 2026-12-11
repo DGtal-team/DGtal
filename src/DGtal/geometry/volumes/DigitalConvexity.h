@@ -803,7 +803,9 @@ namespace DGtal
 
     /// @anchor dc_service_cells_point
     ///
-    /// Direct scan in any dimension. Repeated and collinear points are allowed.
+    /// Builds the cover of a point, i.e. the corresponding pointel in
+    /// Khalimsky coordinates.
+    ///
     /// @param a Input lattice point.
     /// @param axis Packing axis, or dimension to choose a longest direction.
     /// @return Khalimsky cells whose relative interior meets the closed convex hull.
@@ -813,18 +815,23 @@ namespace DGtal
 
     /// @anchor dc_service_cells_segment
     ///
-    /// Direct scan in any dimension. Repeated and collinear points are allowed.
-    /// @param a Input lattice point.
-    /// @param b Input lattice point.
-    /// @param axis Packing axis, or dimension to choose a longest direction.
-    /// @return Khalimsky cells whose relative interior meets the closed convex hull.
-    /// @throws std::overflow_error if a cell coordinate is out of range.
-    /// @see dgtal_triangle_cell_star
+    /// Builds the cover of the closed segment between a and b. Direct
+    /// scan in any dimension. Repeated and collinear points are
+    /// allowed.
+    ///
+    /// @param a Input lattice point.  @param b Input lattice point.
+    /// @param axis Packing axis, or dimension to choose a longest
+    /// direction.  @return Khalimsky cells whose relative interior
+    /// meets the closed convex hull.  @throws std::overflow_error if
+    /// a cell coordinate is out of range.  @see
+    /// dgtal_triangle_cell_star
     LatticeSet CoverCvxH( const Point& a, const Point& b, Dimension axis = dimension ) const;
 
     /// @anchor dc_service_cells_triangle
     ///
-    /// Direct scan in any dimension. Repeated and collinear points are allowed.
+    /// Builds the cover of the closed triangle abc. Direct scan in
+    /// any dimension. Repeated and collinear points are allowed.
+    ///
     /// @param a Input lattice point.
     /// @param b Input lattice point.
     /// @param c Input lattice point.
