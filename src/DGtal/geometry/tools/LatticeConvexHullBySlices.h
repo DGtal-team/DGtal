@@ -18,6 +18,11 @@
 
 /**
  * @file LatticeConvexHullBySlices.h
+ * @author Jacques-Olivier Lachaud (\c jacques-olivier.lachaud@univ-savoie.fr )
+ * Laboratory of Mathematics (CNRS, UMR 5127), University of Savoie, France
+ *
+ * @date 2026/12/01
+ *
  * @brief Two-dimensional convex hull reduction of integer point clouds.
  */
 

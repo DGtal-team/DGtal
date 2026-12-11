@@ -611,7 +611,7 @@ namespace DGtal
   /// @tparam TInternalInteger the integer type that is used for
   /// internal computations of above/below plane tests, a model of
   /// concepts::CInteger. Must be at least as precise as
-  ///TCoordinateInteger.
+  /// TCoordinateInteger.
   template < Dimension dim,
              typename TCoordinateInteger  = DGtal::int64_t,
              typename TInternalInteger = DGtal::int64_t >
@@ -691,6 +691,8 @@ namespace DGtal
     }
 
     /// Computes the hull using a previously found maximal affine simplex.
+    /// @tparam InputPoint a model of point that is convertible to
+    /// Point datatype.
     /// @param[in] input_points the input points.
     /// @param[in] indices indices into input_points. They must identify affinely
     /// independent points spanning the whole input, and be empty for empty input.
@@ -723,6 +725,12 @@ namespace DGtal
 
   private:
     /// Both entry points have already established affine independence.
+    /// @tparam InputPoint a model of point that is convertible to
+    /// Point datatype.
+    /// @param[in] input_points the input points.
+    /// @param[in] indices indices into input_points. They must identify affinely
+    /// independent points spanning the whole input, and be empty for empty input.
+    /// @return true if the hull computation succeeds.
     template <typename InputPoint>
     bool computeKnownSimplex( const std::vector<InputPoint>& input_points, const IndexRange& indices )
     {
@@ -771,7 +779,7 @@ namespace DGtal
 
     /// Builds the ambient bounded lattice polytope from the hull.
     /// @return the closed hull, or an empty polytope if the hull is empty or unavailable.
-    /// Only a singleton is marked Minkowski summable by this method.
+    /// @note Only a singleton is marked Minkowski summable by this method.
     AmbientPolytope makeAmbientPolytope()
     {
       AmbientHalfSpaces constraints;

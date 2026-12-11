@@ -617,9 +617,9 @@ TEST_CASE( "Rank tests vector components without squaring them", "[affine_subset
   CHECK( basis.front() == Lattice( 1, 0 ) );
 
   using Affine = DGtal::AffineGeometry<Real>;
-  const std::vector<Real> small { Real::zero, Real( 1e-8, 0 ) };
+  const std::vector<Real> shortSegment { Real::zero, Real( 1e-8, 0 ) };
   const std::vector<Real> negligible { Real::zero, Real( 1e-13, 0 ) };
-  CHECK( Affine::affineDimension( small, 1e-12 ) == 1 );
+  CHECK( Affine::affineDimension( shortSegment, 1e-12 ) == 1 );
   CHECK( Affine::affineDimension( negligible, 1e-12 ) == 0 );
 }
 
