@@ -358,7 +358,7 @@ The generic way of iterating over a range of elements whatever the type of itera
       }
 @endcode
 
-<!-- TODO range adapter, range factory (in geometry package) --!>
+<!-- TODO range adapter, range factory (in geometry package) -->
 
 \section secIteratorRangesUtils Iterator Utilities
 

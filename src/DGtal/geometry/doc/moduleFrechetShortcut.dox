@@ -246,7 +246,7 @@ direction. Moreover, we see from Algorithm 2 line
 6 that for each negative shift, we can have as many backpathes as
 active occulters. All in all, testing individually all the possible
 backpathes when a new point is added is too expensive.
-To solve this problem, we propose to maintain a ``set'' of the directions
+To solve this problem, we propose to maintain a "set" of the directions
 for which there exists a backpath of length greater than the error
 @f$\varepsilon@f$.
 

@@ -211,7 +211,7 @@ namespace DGtal
      *
      * @note Asumme your real domain is `{ (-2.25,-1), (3.75, 4.25) }`
      * and real halfspaces are `{ (1.5*x+2.5*y <= 3), (0.5*x-1.25*y <=
-     * 2.5) }. Then for denominator 'd = 4', you must pass `domain={
+     * 2.5) }`. Then for denominator 'd = 4', you must pass `domain={
      * (-9,-4), (15,17) }`, and `[itB,itE) = { (6*x+10*y <= 12),
      * (2*x-5*y <= 10) }`.
      */
@@ -244,7 +244,7 @@ namespace DGtal
      *
      * @note Asumme your real domain is `{ (-2.25,-1), (3.75, 4.25) }`
      * and real halfspaces are `{ (1.5*x+2.5*y <= 3), (0.5*x-1.25*y <=
-     * 2.5) }. Then for denominator 'd = 4', you must pass `domain={
+     * 2.5) }`. Then for denominator 'd = 4', you must pass `domain={
      * (-9,-4), (15,17) }`, and `[itB,itE) = { (6*x+10*y <= 12),
      * (2*x-5*y <= 10) }`.
      */
