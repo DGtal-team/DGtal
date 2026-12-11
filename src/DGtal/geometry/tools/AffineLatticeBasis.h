@@ -56,6 +56,7 @@ namespace DGtal
   /// @tparam TPoint An ambient point type with signed integer coordinates.
   /// All intermediate results must fit in the coordinate type. Use a
   /// multiprecision point type when no bound on these values is known.
+  template <typename TPoint>
   class AffineLatticeBasis
   {
   public:

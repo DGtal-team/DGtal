@@ -70,6 +70,31 @@ namespace DGtal
   struct GenericLatticeConvexHull;
 
   namespace detail {
+    /// @brief Dispatches a hull of runtime affine rank to a fixed-dimensional algorithm.
+    ///
+    /// GenericLatticeConvexHull owns a chain of these objects, starting at
+    /// K = dim. Given an affine simplex with r + 1 vertices, compute()
+    /// forwards its indices to the K - 1 member until K = r, or until the
+    /// terminal specialization at K = 1 handles the input. Only the selected
+    /// rank computes the hull. When r < dim, the parent supplies saturated
+    /// lattice coordinates, so integer points can be counted in dimension r.
+    ///
+    /// At rank two, a planar hull cycle supplies both vertices and edges.
+    /// At rank three, QuickHull operates on slice candidates when the spatial
+    /// selector chooses this reduction. Otherwise it uses the projected input.
+    /// Higher ranks use QuickHull with the supplied initial simplex.
+    ///
+    /// The active object retains the projected points and the workspace for
+    /// facet and counting queries. It writes the vertex-to-input map, ambient
+    /// vertex positions and hull combinatorics into its parent. Facet indices
+    /// refer to hull vertices. The same rank dispatch serves later requests
+    /// for the intrinsic polytope and for lifted facet inequalities.
+    ///
+    /// @tparam dim Ambient dimension of the input points.
+    /// @tparam TCoordinateInteger Integer type of the hull coordinates.
+    /// @tparam TInternalInteger Integer type used for intermediate hull arithmetic.
+    /// @tparam K Dimension of this member of the chain (1 through dim).
+    /// @see DGtal::GenericLatticeConvexHull
     template < Dimension dim,
                typename TCoordinateInteger,
                typename TInternalInteger,
@@ -110,7 +135,9 @@ namespace DGtal
         lower_kernels.clear();
       }
 
-      /// @param[in] I the indices of an affine simplex in the stored input.
+      /// Compute the hull for the affine rank specified by the simplex.
+      /// @param[in] I Original input indices of the affine simplex.
+      /// @return True on successful computation.
       bool compute( const std::vector< Size >& I )
       {
         if ( I.size() != dimension + 1 )
@@ -141,6 +168,9 @@ namespace DGtal
       /// Recover original indices after sorting, removing duplicates or
       /// slicing. Saturated projection is injective on the affine span.
       /// Index only extreme points and retain the first input occurrence.
+      /// @param[in] vertices Distinct projected hull vertices.
+      /// @param[out] indices Original input indices in vertex order.
+      /// @return True if each vertex has an input representative.
       bool recoverIndices( const std::vector<Point>& vertices, std::vector<Size>& indices ) const
       {
         // Native coordinates have a point hash. Keep the ordered fallback
@@ -163,6 +193,10 @@ namespace DGtal
 
       /// Select by intrinsic dimension, after projection. Use the same
       /// primitives as ConvexityHelper without depending on that class.
+      /// @param[in] I Input indices of a full-rank simplex in projected space.
+      /// @param[out] indices Input index for each hull vertex.
+      /// @param[out] faces Facets expressed as indices into the hull vertex list.
+      /// @return True if vertices and facets were recovered.
       bool computeProjected( const std::vector<Size>& I, std::vector<Size>& indices,
                              std::vector<std::vector<Size>>& faces )
       {
@@ -202,6 +236,8 @@ namespace DGtal
 
       /// Construct planar supports lazily in intrinsic coordinates.
       /// The same equations serve counting and lifting to ambient space.
+      /// @param[out] planes Supporting half-spaces in intrinsic coordinates.
+      /// @return True if the facet supports were obtained.
       bool facetHalfSpaces( std::vector<typename QHull::HalfSpace>& planes )
       {
         if constexpr ( dimension != 2 ) return hull.getFacetHalfSpaces(planes);
@@ -219,6 +255,8 @@ namespace DGtal
       }
 
       /// Appends the lifted facet inequalities for the active rank.
+      /// @param[in,out] result Destination for ambient facet inequalities.
+      /// @return True if the active rank supplied all required inequalities.
       bool appendAmbientFacets( typename Computer::AmbientHalfSpaces& result )
       {
         if ( ptr_gen_qhull->affine_dimension != dimension )
@@ -376,6 +414,17 @@ namespace DGtal
     };
 
 
+    /// @brief Terminal specialization for segments, singletons and empty input.
+    ///
+    /// For affine rank one, the minimum and maximum saturated coordinates
+    /// identify the endpoints. The difference plus one gives the lattice
+    /// point count. The two endpoint inequalities can be lifted on demand.
+    /// A nonempty input of rank zero contributes one vertex and one lattice
+    /// point. An empty input contributes neither.
+    ///
+    /// @tparam dim Ambient dimension of the input points.
+    /// @tparam TCoordinateInteger Integer type of the hull coordinates.
+    /// @tparam TInternalInteger Integer type used for intermediate hull arithmetic.
     template < Dimension dim,
                typename TCoordinateInteger,
                typename TInternalInteger >
@@ -409,7 +458,9 @@ namespace DGtal
         nb_in_hull = 0;
       }
 
-      /// @param[in] I the indices of an affine simplex in the stored input.
+      /// Compute the hull for the affine rank specified by the simplex.
+      /// @param[in] I Original input indices of the affine simplex.
+      /// @return True on successful computation.
       bool compute( const std::vector< Size >& I )
       {
         typedef std::size_t Index;
@@ -466,6 +517,8 @@ namespace DGtal
       }
 
       /// Appends the endpoint inequalities of a segment.
+      /// @param[in,out] result Destination for ambient facet inequalities.
+      /// @return True if the active rank supplied all required inequalities.
       bool appendAmbientFacets( typename Computer::AmbientHalfSpaces& result )
       {
         if ( ptr_gen_qhull->affine_dimension == 0 ) return true;
