@@ -346,7 +346,7 @@ therefore change the answer without changing any extreme point.
 | --- | --- |
 | 0 | One point |
 | 1 | One plus the gcd of all endpoint coordinate differences |
-| 2 | Andrew's ordered cycle and Pick's theorem |
+| 2 | Andrew's ordered cycle (\cite Andrew1979) and Pick's theorem |
 | 3 | Automatic slice selection, then polytope counting |
 | Higher | QuickHull and polytope counting |
 

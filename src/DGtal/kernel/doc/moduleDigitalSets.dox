@@ -237,7 +237,7 @@ A factor above one means a shorter runtime.
   and end-to-end hull computation on average. Short, isolated runs
   offer little scope for interval compression.
 
-The hull measurements used Andrew's monotone chain in dimension 2
+The hull measurements used Andrew's monotone chain algorithm (\cite Andrew1979) in dimension 2
 and reentrant Qhull in dimensions 3 and 4. The boundary test enumerated
 the codimension-one faces incident to a single input cell and used the
 same incidence algorithm for each container. For union, intersection

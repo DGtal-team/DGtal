@@ -357,6 +357,8 @@ first returns extreme points. The second constructs a bounded intersection
 of half-spaces in ambient coordinates. The thresholds are empirical.
 The dimension in this table is the ambient dimension, including when
 all points happen to lie in a proper affine subspace.
+The planar scan builds the lower and upper chains of the sorted points
+using Andrew's algorithm \cite Andrew1979 .
 
 | Input | Preparation | Final computation |
 | --- | --- | --- |

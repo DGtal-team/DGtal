@@ -404,7 +404,7 @@ The 3D mesh column below measures the original triangular CGAL mesh.
 @subsection dgtal_quickhull_cgal_planar Planar hull vertices with automatic selection
 
 For integer points in the plane, ConvexityHelper::computeConvexHullVertices
-uses Andrew's monotone chains. Let W be the smaller inclusive side length
+uses Andrew's monotone chain algorithm \cite Andrew1979 . Let W be the smaller inclusive side length
 of the bounding box. For the signed 32-bit coordinates used here, when
 W is at most the input size and at most 1048576, the algorithm keeps
 only the two extremes of each occupied line in a directly indexed array.
