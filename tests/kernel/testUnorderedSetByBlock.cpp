@@ -811,7 +811,7 @@ SCENARIO( "UnorderedSetByBlock< PointVector< 3, int64 > unit tests with 64 bits 
 
 //                                                                           //
 ///////////////////////////////////////////////////////////////////////////////
-
+// unit tests added to mimic correctly the behavior of erase for set data-structures.
 SCENARIO( "Block sets return the successor after erase and stay empty after a move",
           "[unorderedsetbyblock]" )
 {

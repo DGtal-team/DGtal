@@ -149,6 +149,7 @@ SCENARIO( "IntegralIntervals< int > set operations tests", "[intervals]" )
 
 namespace
 {
+  // unit tests for a set-like API.
   template <typename Integer>
   void checkInterface()
   {
@@ -220,6 +221,7 @@ namespace
     REQUIRE(s.empty());
   }
 
+  // unit tests for checking limit integer bounds and overflows.
   template <typename Integer>
   void checkNativeBounds()
   {
@@ -259,6 +261,7 @@ namespace
     REQUIRE(nearMax.extremaOfCells().back() == max / 2 + 1);
   }
 
+  // unit tests for topology services.
   template <typename Integer>
   void checkKhalimsky()
   {
@@ -274,6 +277,7 @@ namespace
   }
 }
 
+// checks bounded integer representations.
 SCENARIO("IntegralIntervals with fixed-width signed integers", "[intervals]")
 {
   checkInterface<std::int32_t>();
@@ -285,6 +289,7 @@ SCENARIO("IntegralIntervals with fixed-width signed integers", "[intervals]")
 }
 
 #ifdef DGTAL_TEST_HAS_CPP_INT
+// checks unbounded integer representations.
 SCENARIO("IntegralIntervals with arbitrary-precision integers", "[intervals]")
 {
   using Integer = boost::multiprecision::cpp_int;

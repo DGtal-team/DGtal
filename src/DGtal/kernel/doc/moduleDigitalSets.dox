@@ -1,6 +1,6 @@
 
 /**
- * @file moduleDigitalSets.dox
+ * @file
  * @author Jacques-Olivier Lachaud (\c jacques-olivier.lachaud@univ-savoie.fr )
  * Laboratory of Mathematics (CNRS, UMR 5807), University of Savoie, France
  *
@@ -186,6 +186,12 @@ const auto cellStar = intervals.starOfPoints();
 
 @section digital_sets_benchmark Choosing a storage representation
 
+The timing and memory experiments use the same point clouds. Use
+@ref digital_sets_performance for operation timings, @ref digital_sets_memory
+for storage costs, and @ref digital_sets_choice for a choice by workload.
+
+@subsection digital_sets_performance Operation timings
+
 A single-threaded C++20 benchmark compared @c std::set<Point>,
 UnorderedSetByBlock with 64-bit masks, and LatticeSetByIntervals
 packed along axis 0. It covered 117 cases in dimensions 2, 3 and 4,
@@ -239,6 +245,87 @@ and difference, the block implementation in the benchmark operated
 on individual keys. The timings are for the point containers. Except for the construction
 row, the inputs are already built. The benchmark does not include
 domain complements.
+
+@subsection digital_sets_memory Memory after construction
+
+The table gives **bytes per stored point**, including the container object.
+Each entry is the median of three measurements (seeds 17, 41 and 73).
+The point count is also a median. Bold marks the smallest footprint in each
+row. The full CSV includes all 117 inputs and gives absolute bytes before
+rounding. Surface coordinates describe surfels on the Khalimsky grid.
+
+| Dimension | Input | Points | Vector | Ordered tree | Point hash | Blocks | Intervals | Octree | DAG |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | Dense cloud | 512 | 8.06 | 40.34 | 33.22 | 4.50 | 6.89 | 11.58 | **2.14** |
+| 2 | Ball | 200 | 8.16 | 41.12 | 36.00 | 8.72 | 10.60 | 9.04 | **4.24** |
+| 2 | Ball | 20000 | 8.00 | 40.02 | 32.33 | 1.36 | 3.89 | 8.78 | **0.20** |
+| 2 | Closed surface | 772 | 8.04 | 40.33 | 36.15 | 40.93 | 40.51 | 42.99 | **7.35** |
+| 2 | Surface patch | 389 | **8.06** | 40.58 | 36.09 | 40.95 | 77.88 | 43.46 | 9.36 |
+| 2 | Sparse cloud | 5000 | **8.01** | 40.08 | 32.29 | 52.01 | 72.50 | 176.01 | 28.52 |
+| 3 | Dense cloud | 512 | 12.06 | 56.59 | 49.03 | 16.16 | 17.58 | 11.62 | **8.00** |
+| 3 | Ball | 200 | 12.16 | 57.20 | 51.33 | 20.04 | 22.28 | 14.20 | **8.60** |
+| 3 | Ball | 20003 | 12.00 | 56.02 | 48.33 | 5.07 | 6.87 | 7.67 | **0.71** |
+| 3 | Closed surface | 7542 | 12.00 | 56.06 | 50.96 | 37.92 | 38.86 | 46.42 | **4.41** |
+| 3 | Surface patch | 3865 | 12.01 | 56.08 | 50.64 | 37.21 | 72.07 | 45.51 | **5.35** |
+| 3 | Sparse cloud | 5000 | **12.01** | 56.08 | 48.22 | 52.11 | 96.14 | 453.32 | 167.37 |
+| 4 | Dense cloud | 512 | 16.06 | 56.66 | 49.41 | 26.17 | 24.17 | 19.23 | **11.48** |
+| 4 | Ball | 201 | **16.16** | 57.35 | 51.56 | 30.30 | 33.07 | 25.94 | 17.70 |
+| 4 | Ball | 20006 | 16.00 | 56.02 | 48.33 | 11.38 | 11.91 | 7.46 | **2.40** |
+| 4 | Closed surface | 7400 | 16.00 | 56.06 | 51.17 | 39.60 | 41.21 | 81.05 | **6.67** |
+| 4 | Surface patch | 4069 | 16.01 | 56.10 | 50.13 | 36.69 | 70.90 | 74.79 | **7.23** |
+| 4 | Sparse cloud | 5000 | **16.01** | 56.07 | 48.24 | 52.13 | 96.11 | 999.82 | 460.11 |
+
+The vector stores distinct input points in a single allocation of known size.
+The ordered tree and point hash use @c std::set and @c std::unordered_set.
+Blocks pack 64 positions on axis 0 into one mask. Intervals use the same
+axis and store runs of consecutive coordinates. The octree uses a bounding
+cube whose side is rounded up to a power of two. The DAG column measures
+that same tree after DigitalSetByOctree::convertToDAG() shares repeated
+subtrees and compacts storage. This conversion requires a finished set.
+No operation timings were collected for the vector, point hash, octree or DAG.
+
+@par Measurement scope
+The standalone C++20 program in
+@c tests/benchmarks/kernel/benchmarkDigitalSetMemory.cpp takes a snapshot
+before construction and another after insertion. It adds the difference
+in live heap bytes to @c sizeof(container). On this x86-64 Linux run
+(GCC 14.2, libstdc++, glibc 2.41, 32-bit coordinates), heap bytes are
+the usable sizes of live allocations through ordinary C++ new, including
+allocator rounding, hash buckets and unused vector capacity. Input points
+and validation buffers are outside the measurement. The octree includes
+its own domain storage. Other columns measure the point containers directly,
+before adding a domain-aware adapter. DigitalSetFromMap reuses an existing
+map, so its total depends on the map and its mapped value type.
+
+These figures describe retained storage. Process RSS, allocator metadata
+outside usable blocks and peak workspace during construction or DAG
+conversion require separate measurements. To compare a different allocator
+or packing axis, rerun the benchmark on representative coordinates.
+Multiply bytes per point by the point count to estimate the total footprint.
+
+@par Interpreting compression
+A block pays for one key, hash entry and mask per occupied word. Its cost
+per point falls as more bits of that word are set. Interval storage pays
+for a map entry per occupied line and a pair of endpoints per run, with
+capacity for future insertions. Long runs amortize both costs. At a fixed
+point count, higher-dimensional balls have shorter rows. For the roughly
+20,000-point balls, blocks grow from 1.36 bytes per point in 2D to 11.38
+in 4D. For the 5,000-point sparse clouds a packed vector stays close to
+the coordinate payload of 8, 12 or 16 bytes per point. Spatial extent also
+matters for trees: widely separated points in 4D create many octree nodes.
+
+@subsection digital_sets_choice Choosing by workload and memory budget
+
+| Data and main objective | Representation to try | Reason |
+|---|---|---|
+| Small neighborhood, traversal dominates, known cardinality | DigitalSetBySTLVector | Contiguous points have low overhead. Membership scans the vector. Reserve capacity when building the underlying vector incrementally. |
+| Small or medium dense cloud, frequent updates and membership tests | DigitalSetByUnorderedBlock | Nearby positions reuse a mask. Blocks led the timed membership tests on small dense clouds. |
+| Medium or large convex body, repeated union, intersection, star or skeleton | DigitalSetByIntervals | Operations consume whole runs. Choose an axis with long occupied runs. Recheck the memory table when moving from 2D to 4D. |
+| Mutable surfels, traversal and lookup dominate | DigitalSetByUnorderedBlock | Short runs and alternating Khalimsky coordinates limit interval compression. Blocks led the closed-surface traversal and lookup timings. |
+| Sparse cloud, tight memory, mainly scans | Vector of distinct points | A packed vector used the least memory on every sparse family shown. A sorted vector also supports binary search if the application maintains that order. |
+| Sparse cloud, frequent membership queries and edits | Point hash or DigitalSetByUnorderedBlock | A point hash stores one entry per point. Compare blocks when nearby points share words. Blocks led the sparse membership timings among the three timed models. |
+| Ordered iteration and logarithmic updates | DigitalSetBySTLSet | The tree maintains sorted order under insertion and erasure. Budget for one node per point. |
+| Large static volume or surface with repeated spatial patterns, tight retained-memory budget | DigitalSetByOctree converted to a DAG | Subtree sharing gave the smallest measured footprint for the large balls and closed surfaces. Allow memory for construction and conversion before freezing the set. |
 
 @section digital_sets_compressed_adapters Domain-aware compressed sets
 

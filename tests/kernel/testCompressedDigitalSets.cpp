@@ -17,6 +17,8 @@
 /**
  * @file testCompressedDigitalSets.cpp
  * @ingroup Tests
+ * @author Jacques-Olivier Lachaud (\c jacques-olivier.lachaud@univ-savoie.fr )
+ * Laboratory of Mathematics (CNRS, UMR 5807), University of Savoie, France
  * @brief Tests domain-aware sets backed by compressed point containers.
  */
 
@@ -33,6 +35,7 @@ using Space = DGtal::SpaceND<2, int>;
 using Point = Space::Point;
 using Domain = DGtal::HyperRectDomain<Space>;
 
+// Checks variants of Set against the standard std::set of lattice points.
 template <typename Set>
 bool testSet( Set a, Set b )
 {
