@@ -167,7 +167,7 @@ parameter `ii-split-axis` (default value `0`).
 <table>
 <tr><td>
 \image html al-H-II-blender-small.png "Rendering of Al Capone with estimated mean curvatures (blue is negative, white zero, red is positive, scale is [-0.5, 0.5]). "
-<td></td>
+</td><td>
 \image html al-G-II-blender-small.png "Rendering of Al Capone with estimated Gauss curvatures (blue is negative, white zero, red is positive, scale is [-0.25, 0.25]). "
 </td></tr>
 </table>
@@ -245,7 +245,7 @@ ShortcutsGeometry::getVectorsAngleDeviation to compare vectors.
 \image html goursat-H-ii-blender-small.png "Estimated II mean curvature"
 </td><td>
 \image html goursat-H-ii-err-blender-small.png "Highlight estimation errors (blue small, red high)"
-</td></td>
+</td></tr>
 </table>
 
 @subsubsection dgtal_shortcuts_ssec2_2_9  -> build surface -> save primal surface with vcm normals as obj

@@ -10,8 +10,20 @@
 
 - *Project*
   - (DEV) During the `make install`, only necessary boost files are now copied (David Coeurjolly,  [#1854](https://github.com/DGtal-team/DGtal/pull/1854))
-  - Fix small windows compilation issue.
-  (Bertrand Kerautret,  [#1858](https://github.com/DGtal-team/DGtal/pull/1858))
+ (Bertrand Kerautret,  [#1861](https://github.com/DGtal-team/DGtal/pull/1861))
+
+- *Documentation*
+  - Fix documentation warning (Jacques-Olivier Lachaud, [#1865](https://github.com/DGtal-team/DGtal/pull/1865))
+
+- *Build*
+  - (DEV) Fix small windows compilation issue. (Bertrand Kerautret,  [#1858](https://github.com/DGtal-team/DGtal/pull/1858))
+  - (DEV) Fix docker compilation issue. (Bertrand Kerautret,  [#1861](https://github.com/DGtal-team/DGtal/pull/1861))
+  - (DEV) Add an option to use local boost version instead of fetching it with CPM. (Bertrand Kerautret,  [#1860](https://github.com/DGtal-team/DGtal/pull/1860))
+  - (DEV) Freezing the ubuntu version of the Github Action to 24.04 to avoid python 3.9 issue with `ubuntu-latest` (David Coeurjolly,  [#1867](https://github.com/DGtal-team/DGtal/pull/1867))
+
+
+- *Geometry*
+  - Fixing a missing include in `parallelIIShortcuts-viewer` example (David Coeurjolly, issue #1859, [#1862](https://github.com/DGtal-team/DGtal/pull/1862))
 
 - *Doc*
   - `A` class renamed to avoid extra doxygen links in DOX (David Coeurjolly, [#1856](https://github.com/DGtal-team/DGtal/pull/1856))

@@ -1710,7 +1710,7 @@ namespace DGtal
      * @param x the decrement.
      * @return the same element as [p] except for a coordinate [k]
      * decremented with x.
-     * @pre suIsValid(p)` and ( `x <= sDistanceToMin(p, k)` or `isSpacePeriodic(k)` ).
+     * @pre `sIsValid(p)` and ( `x <= sDistanceToMin(p, k)` or `isSpacePeriodic(k)` ).
      * @post `sIsValid(sGetSub(p, k, x))` is \a true.
      */
     SCell sGetSub( const SCell & p, Dimension k, Integer x ) const;
@@ -1869,7 +1869,7 @@ namespace DGtal
      * direction and orientation.
      * @note It is an alias to 'up ? uGetIncr( p, k ) : uGetDecr( p, k )'.
      * @pre  `uIsValid(p)` and not `uIs(Min|Max)(p, k)` depending on \a up value.
-     * @post `uIsValid(uAdjacent(p, k, up)) is \a true.
+     * @post `uIsValid(uAdjacent(p, k, up))` is \a true.
      */
     Cell uAdjacent( const Cell & p, Dimension k, bool up ) const;
 
@@ -1884,7 +1884,7 @@ namespace DGtal
      * direction and orientation.
      * @note It is an alias to 'up ? sGetIncr( p, k ) : sGetDecr( p, k )'.
      * @pre  `sIsValid(p)` and not `sIs(Min|Max)(p, k)` depending on \a up value.
-     * @post `sIsValid(sAdjacent(p, k, up)) is \a true.
+     * @post `sIsValid(sAdjacent(p, k, up))` is \a true.
      */
     SCell sAdjacent( const SCell & p, Dimension k, bool up ) const;
 

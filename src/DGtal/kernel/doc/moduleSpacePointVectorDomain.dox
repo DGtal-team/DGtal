@@ -232,7 +232,7 @@ Again, for details on the Board2D mechanism, please refer to \ref moduleBoard2D.
 \image html kernel-domain-it-arrow.png "Iteration over a domain with displacements depicted as arrows."
 
 
-For each iterator ̀ XXX`, there is a corresponding `ReverseXXX` class allowing to run through the same elements but in reverse direction. For the whole domain, we wan use
+For each iterator `XXX`, there is a corresponding `ReverseXXX` class allowing to run through the same elements but in reverse direction. For the whole domain, we wan use
 
 @code
 for( MyDomain::ReverseConstIterator it = domain.rbegin(), itend = domain.rend();
