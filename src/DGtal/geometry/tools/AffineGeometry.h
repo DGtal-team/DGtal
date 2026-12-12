@@ -40,6 +40,8 @@
 
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
+#include <type_traits>
+#include <utility>
 #include <vector>
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/IntegerConverter.h"
@@ -434,6 +436,8 @@ namespace DGtal
   ///
   /// @code
   /// #include <iostream>
+  /// #include <type_traits>
+  /// #include <utility>
   /// #include <vector>
   /// #include "DGtal/base/Common.h"
   /// #include "DGtal/kernel/SpaceND.h"
@@ -452,6 +456,8 @@ namespace DGtal
   template < typename TPoint >
   struct AffineGeometry
   {
+    template <typename T> friend struct DGtal::AffineBasis;
+
     typedef TPoint               Point;
     typedef typename Point::Coordinate Scalar;
     typedef typename Point::Container  Container;
@@ -507,22 +513,9 @@ namespace DGtal
     std::vector< Size >
     affineSubset( const std::vector<TInputPoint>& X, const double tolerance = 1e-12 )
     {
-      Size m = X.size();
-      // Process trivial cases.
-      if ( m == 0 ) return { };
-      if ( m == 1 ) return { Size( 0 ) };
-      // Process general case.
-      Points basis;  //< direction vectors
-      Sizes  chosen; //< selected points
-      chosen.push_back( 0 ); //< reference point (first one, as it may be any one)
-      for ( Size i = 1; i < m; i++ )
-        {
-          Point v = transform( X[ i ] - X[ 0 ] );
-          if ( addIfIndependent( basis, v, tolerance ) )
-            chosen.push_back( i );
-          if ( chosen.size() > dimension ) break;
-        }
-      return chosen;
+      // Use common method to find an affine subset within a range or
+      // a subset of a range.
+      return affineSubsetImpl( X, X.size(), []( Size i ) { return i; }, tolerance );
     }
 
     /// Given a range of points \a X and a subset of it given by
@@ -552,23 +545,84 @@ namespace DGtal
                   const TIndexRange& I,
                   const double tolerance = 1e-12 )
     {
-      Size m = I.size();
-      // Process trivial cases.
-      if ( m == 0 ) return { };
-      if ( m == 1 ) return { I[ 0 ] };
-      // Process general case.
-      Points basis;  //< direction vectors
-      Sizes  chosen; //< selected points
-      chosen.push_back( I[ 0 ] ); //< reference point (first one, as it may be any one)
-      for ( Size i = 1; i < m; i++ )
+      // Use common method to find an affine subset within a range or
+      // a subset of a range.
+      return affineSubsetImpl( X, I.size(), [&I]( Size i ) { return I[ i ]; },
+                               tolerance );
+    }
+
+    /// Finds an affine simplex and coordinate axes on which its affine span
+    /// projects injectively (in exact arithmetic).
+    /// @tparam TInputPoint the type of the input points.
+    /// @param[in] X the input points.
+    /// @param[in] tolerance the absolute zero threshold for floating-point pivots.
+    /// @return the simplex indices and the pivot columns in elimination order.
+    /// Both ranges are empty when the input is empty.
+    template <typename TInputPoint>
+    static std::pair< Sizes, Sizes >
+    affineSubsetWithPivots( const std::vector<TInputPoint>& X,
+                            const double tolerance = 1e-12 )
+    {
+      // Use common method to find an affine subset within a range or
+      // a subset of a range.
+      Sizes pivots;
+      auto chosen = affineSubsetImpl( X, X.size(), []( Size i ) { return i; },
+                                      tolerance, &pivots );
+      return { std::move( chosen ), std::move( pivots ) };
+    }
+
+  private:
+    /// Runs the same elimination for contiguous and indexed input ranges.
+    /// @tparam TInputPoint the type of input point.
+    /// @tparam IndexAt the type for a map index to index.
+    /// @return the simplex indices within \a X that form an affine subset (as indices).
+    /// @param[in] X the range of input points.
+    /// @param[in] size the size of the subset of indices to look for the affine subset.
+    /// @param[in] indexAt the map giving the subset of X for the search.
+    /// @param[in] tolerance the absolute zero threshold for floating-point pivots.
+    /// @param[in,out] pivots a pointer on a vector of indices which stores the pivot columns in elimination order.
+    template <typename TInputPoint, typename IndexAt>
+    static Sizes affineSubsetImpl( const std::vector<TInputPoint>& X, Size size,
+                                  IndexAt indexAt, double tolerance,
+                                  Sizes* pivots = nullptr )
+    {
+      if ( size == 0 ) return {};
+      Sizes chosen { indexAt( 0 ) };
+      if ( size == 1 ) return chosen;
+      Points basis;
+      // Widen each point before subtracting, including the origin.
+      const Point origin = transform( X[ chosen.front() ] );
+      for ( Size i = 1; i < size; ++i )
         {
-          Point v = transform( X[ I[ i ] ] - X[ I[ 0 ] ] );
-          if ( addIfIndependent( basis, v, tolerance ) )
-            chosen.push_back( I[ i ] );
-          if ( chosen.size() > dimension ) break;
+          const Size index = indexAt( i );
+          if ( ! addIfIndependent( basis, transform( X[ index ] ) - origin,
+                                   tolerance ) ) continue;
+          chosen.push_back( index );
+          if ( pivots )
+            {
+              // Each new row vanishes on the previous pivots. Restricting
+              // these rows to the pivot columns therefore gives a triangular matrix.
+              const Point& row = basis.back();
+              Size column = 0;
+              while ( column < dimension
+                      && ! ScalarOps::isNonZero( row[ column ], tolerance ) )
+                ++column;
+              // A large floating-point tolerance can hide every normalized
+              // component. Still report an actual coordinate of the row.
+              if ( column == dimension )
+                {
+                  column = 0;
+                  while ( column < dimension && row[ column ] == Scalar( 0 ) )
+                    ++column;
+                }
+              if ( column < dimension ) pivots->push_back( column );
+            }
+          if ( basis.size() == dimension ) break;
         }
       return chosen;
     }
+
+  public:
 
     /// Given a range of points \a X, returns a point and a range of
     /// vectors forming an affine basis containing \a X.
@@ -640,7 +694,7 @@ namespace DGtal
         {
           Point v = transform( X[ I[ i ] ] ) - o;
           if ( addIfIndependent( basis, v, tolerance ) )
-            if ( basis.size() > dimension ) break;
+            if ( basis.size() >= dimension ) break;
         }
       return std::make_pair( X[ I[ 0 ] ], basis );
     }
@@ -668,9 +722,7 @@ namespace DGtal
         {
           Point e_k = Point::base( k );
           Point w   = reductionOnBasis( e_k, basis, tolerance );
-          Scalar sql2;
-          functions::getSquaredNormL2( sql2, w );
-          if ( ScalarOps::isNonZero( sql2, tolerance ) )
+          if ( hasNonZeroComponent( w, tolerance ) )
             return e_k;
         }
       trace.error() << "[AffineGeometry::independentVector]"
@@ -704,9 +756,7 @@ namespace DGtal
         {
           Point e_k = Point::base( k );
           Point w   = reductionOnBasis( e_k, basis, tolerance );
-          Scalar sql2;
-          functions::getSquaredNormL2( sql2, w );
-          if ( ScalarOps::isNonZero( sql2, tolerance ) )
+          if ( hasNonZeroComponent( w, tolerance ) )
             return TOtherPoint::base( k );
         }
       trace.error() << "[AffineGeometry::independentVector]"
@@ -836,19 +886,26 @@ namespace DGtal
                            const double tolerance )
     {
       Point  w = reductionOnBasis( v, basis, tolerance );
-      Scalar x;
-      functions::getSquaredNormL2( x, w );
-      if ( ScalarOps::isNonZero( x, tolerance ) )
-        {
-          // Useful to reduce the norm of vectors for lattice vectors
-          // and necessary for real vectors so that `tolerance` keeps
-          // the same meaning.
-          PointOps::normalizeVector( w, x );
-          basis.push_back( w );
-          return true;
-        }
+      if ( ! hasNonZeroComponent( w, tolerance ) ) return false;
+      basis.push_back( simplifiedVector( w ) );
+      return true;
+    }
+
+  private:
+    /// Tests for a nonzero component (faster than computing an absolute value
+    /// or a squared norm in the integer coordinate type).
+    /// @return true if \a w has at least one non-zero component.
+    /// @param[in] w the input vector.
+    /// @param[in] tolerance the accepted oo-norm below which the vector is
+    /// null (used only for points with float/double coordinates).
+    static bool hasNonZeroComponent( const Point& w, double tolerance )
+    {
+      for ( const auto& coordinate : w )
+        if ( ScalarOps::isNonZero( coordinate, tolerance ) ) return true;
       return false;
     }
+
+  public:
 
     /// Reduces vector \a w by the vector \a b
     ///
@@ -1007,13 +1064,13 @@ namespace DGtal
       const std::size_t n = dimension;
       if ( ( basis.size() + 1 ) != dimension ) return w;
       const std::size_t m = basis.size();
-      SimpleMatrix< Scalar, dimension-1, dimension> A;
+      SimpleMatrix< TInternalNumber, dimension-1, dimension> A;
       for ( std::size_t i = 0; i < m; ++i )
         for ( std::size_t j = 0; j < n; ++j )
-          A( i, j ) = basis[ i ][ j ];
+          A( i, j ) = TInternalNumber( basis[ i ][ j ] );
       for ( std::size_t col = 0; col < n; ++col)
         { // construct sub-matrix removing column col
-          SimpleMatrix< Scalar, dimension-1, dimension-1> M;
+          SimpleMatrix< TInternalNumber, dimension-1, dimension-1> M;
           for ( std::size_t i = 0; i < m; ++i )
             {
               std::size_t c = 0;
@@ -1038,9 +1095,19 @@ namespace DGtal
     static
     Point simplifiedVector( Point v )
     {
-      Scalar x;
-      functions::getSquaredNormL2( x, v );
-      PointOps::normalizeVector( v, x );
+      // decide at compile-time if vector is float/double or integral.
+      if constexpr ( std::is_floating_point<Scalar>::value )
+        {
+          // Scale before squaring to avoid overflow or underflow in the norm.
+          const Scalar scale = v.normInfinity();
+          if ( scale == Scalar( 0 ) ) return v;
+          v /= scale;
+          Scalar squaredNorm;
+          functions::getSquaredNormL2( squaredNorm, v );
+          PointOps::normalizeVector( v, squaredNorm );
+        }
+      else
+        PointOps::normalizeVector( v, Scalar( 0 ) ); // only the gcd is needed
       return v;
     }
 
@@ -1057,7 +1124,7 @@ namespace DGtal
     ///
     /// @param X the range of input points (may be lattice points or not).
     ///
-    /// @param tolerance the accepted squared L2-norm below which the vector is
+    /// @param tolerance the accepted infinity norm below which the vector is
     /// null (used only for points with float/double coordinates).
     ///
     /// @return the affine dimension of \a X.
@@ -1078,7 +1145,7 @@ namespace DGtal
     ///
     /// @param X the range of input points (may be lattice points or not).
     ///
-    /// @param tolerance the accepted squared L2-norm below which the vector is
+    /// @param tolerance the accepted infinity norm below which the vector is
     /// null (used only for points with float/double coordinates).
     ///
     /// @return a subset of these points as a range of indices.
@@ -1105,7 +1172,7 @@ namespace DGtal
     ///
     /// @param[in] I the range of indices specifying the subset of interest.
     ///
-    /// @param[in] tolerance the accepted squared L2-norm below which the vector is
+    /// @param[in] tolerance the accepted infinity norm below which the vector is
     /// null (used only for points with float/double coordinates).
     ///
     /// @return a subset of these points as a range of indices.
@@ -1136,7 +1203,7 @@ namespace DGtal
     ///
     /// @param[in] X the range of input points (may be lattice points or not).
     ///
-    /// @param[in] tolerance the accepted squared L2-norm below which the vector is
+    /// @param[in] tolerance the accepted infinity norm below which the vector is
     /// null (used only for points with float/double coordinates).
     ///
     /// @note Complexity is O( m n^2 ), where m=Cardinal(X) and n=dimension.
@@ -1168,7 +1235,7 @@ namespace DGtal
     ///
     /// @param[in] I the range of indices within X that specifies the subset of interest.
     ///
-    /// @param[in] tolerance the accepted squared L2-norm below which the vector is
+    /// @param[in] tolerance the accepted infinity norm below which the vector is
     /// null (used only for points with float/double coordinates).
     ///
     /// @note Complexity is O( m n^2 ), where m=Cardinal(I) and n=dimension.
@@ -1192,7 +1259,7 @@ namespace DGtal
     /// @param[in] basis a range of independent vectors that defines a
     /// partial basis of the space.
     ///
-    /// @param[in] tolerance the accepted squared L2-norm below which the vector is
+    /// @param[in] tolerance the accepted infinity norm below which the vector is
     /// null (used only for points with float/double coordinates).
     ///
     /// @return a canonic unit vector independent of all vectors of \a
@@ -1227,7 +1294,7 @@ namespace DGtal
     /// basis is orthogonal to all the other vectors of the basis,
     /// otherwise it is just an independent canonic vector.
     ///
-    /// @param[in] tolerance the accepted squared L2-norm below which the vector is
+    /// @param[in] tolerance the accepted infinity norm below which the vector is
     /// null (used only for points with float/double coordinates).
     template <typename TPoint>
     static
@@ -1285,7 +1352,7 @@ namespace DGtal
     ///
     /// @param[in] I the range of indices within X that specifies the subset of interest.
     ///
-    /// @param[in] tolerance the accepted squared L2-norm below which the vector is
+    /// @param[in] tolerance the accepted infinity norm below which the vector is
     /// null (used only for points with float/double coordinates).
     ///
     /// @note The orthogonal vector is computed as follows: (i)
@@ -1305,12 +1372,12 @@ namespace DGtal
     {
       typedef AffineGeometry<TPoint> Affine;
       w = TPoint::zero;
-      TInputPoint o;
       auto subset = Affine::affineSubset( X, I, tolerance );
       if ( ( subset.size() ) != TPoint::dimension ) return;
       std::vector<TPoint> basis( TPoint::dimension - 1);
+      const TPoint origin = Affine::transform( X[ subset[ 0 ] ] );
       for ( auto i = 0; i < basis.size(); i++ )
-        basis[ i ] = Affine::transform( X[ subset[ i+1 ] ] - X[ subset[ 0 ] ] );
+        basis[ i ] = Affine::transform( X[ subset[ i+1 ] ] ) - origin;
       w = Affine::orthogonalVector( basis );
     }
 
@@ -1328,7 +1395,7 @@ namespace DGtal
     ///
     /// @param[in] X the range of input points (may be lattice points or not).
     ///
-    /// @param[in] tolerance the accepted squared L2-norm below which the vector is
+    /// @param[in] tolerance the accepted infinity norm below which the vector is
     /// null (used only for points with float/double coordinates).
     ///
     /// @note The orthogonal vector is computed as follows: (i)
@@ -1347,12 +1414,12 @@ namespace DGtal
     {
       typedef AffineGeometry<TPoint> Affine;
       w = TPoint::zero;
-      TInputPoint o;
       auto subset = AffineGeometry<TPoint>::affineSubset( X, tolerance );
       if ( ( subset.size() ) != TPoint::dimension ) return;
       std::vector<TPoint> basis( TPoint::dimension - 1);
+      const TPoint origin = Affine::transform( X[ subset[ 0 ] ] );
       for ( auto i = 0; i < basis.size(); i++ )
-        basis[ i ] = Affine::transform( X[ subset[ i+1 ] ] - X[ subset[ 0 ] ] );
+        basis[ i ] = Affine::transform( X[ subset[ i+1 ] ] ) - origin;
       w = Affine::orthogonalVector( basis );
     }
 

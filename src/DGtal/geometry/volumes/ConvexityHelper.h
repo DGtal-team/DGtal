@@ -41,11 +41,13 @@
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/CInteger.h"
 #include "DGtal/kernel/SpaceND.h"
+#include "DGtal/kernel/UnorderedSetByBlock.h"
 #include "DGtal/geometry/tools/QuickHull.h"
 #include "DGtal/geometry/volumes/BoundedLatticePolytope.h"
 #include "DGtal/geometry/volumes/BoundedRationalPolytope.h"
@@ -54,6 +56,9 @@
 
 namespace DGtal
 {
+
+  template <typename TSpace> class LatticeSetByIntervals;
+
 
     namespace detail {
 
@@ -191,46 +196,165 @@ namespace DGtal
     // static
     // std::tuple< IndexRange, std::vector< IndexRange >, PointRange, Dimension >
 
-    /// Computes and returns a halfspace representation of the tightiest lattice
-    /// polytope enclosing all the given input lattice points.
+    /// Computes the closed convex hull as a bounded lattice polytope
+    /// in ambient coordinates, including hulls of reduced affine dimension.
+    /// In 2D the same selection as computeConvexHullVertices supplies the
+    /// ordered boundary. Its edge constraints and bounding box suffice for
+    /// axis-aligned Minkowski sums, even when these sums were not requested.
+    /// In 3D the bounding box selects direct QuickHull, sorted slices or
+    /// a grid of line extrema followed by slice scans and QuickHull.
+    /// See @ref dgtal_quickhull_selection for the selection rules.
+    /// @throws std::overflow_error if a primitive planar constraint does not
+    /// fit the polytope integer type.
     ///
     /// @param[in] input_points the range of input lattice points.
+    /// @param[in] remove_duplicates set to true if the input has duplicates.
+    /// @param[in] make_minkowski_summable requests additional constraints
+    /// for axis-aligned Minkowski sums where supported. Query
+    /// BoundedLatticePolytope::canBeSummed before performing these sums.
     ///
-    /// @param[in] remove_duplicates should be set to 'true' if the
-    /// input data has duplicates.
-    ///
-    /// @param[in] make_minkowski_summable Other constraints are added
-    /// so that we can perform axis aligned Minkowski sums on this
-    /// polytope. Useful for checking full convexity (see
-    /// moduleDigitalConvexity).
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the given range of points,
-    /// or an empty range if the dimension is greater than 3 and the
-    /// given range of points is not full dimensional.
+    /// @return the ambient H-representation, or an empty polytope on
+    /// empty input or hull computation failure.
     static
     LatticePolytope
     computeLatticePolytope( const PointRange& input_points,
                             bool remove_duplicates = true,
                             bool make_minkowski_summable = false );
 
-    /// Computes and returns the vertices of the tightiest lattice
-    /// polytope enclosing all the given input lattice points.
-    ///
-    /// @param[in] input_points the range of input lattice points.
-    ///
-    /// @param[in] remove_duplicates should be set to 'true' if the
-    /// input data has duplicates.
-    ///
-    /// @return the vertices of the tightiest bounded lattice polytope
-    /// including the given range of points, or an empty range if the
-    /// dimension is greater than 3 and the given range of points is
-    /// not full dimensional.
+    /// Computes the ambient lattice polytope from the two global extrema
+    /// of each nonempty line of an interval set. The extrema are distinct
+    /// and generate the same convex hull as the complete input.
+    /// @tparam TSpace the space of the interval set, with the helper's point type.
+    /// @param[in] input_points the interval set.
+    /// @param[in] make_minkowski_summable requests additional constraints
+    /// for axis-aligned Minkowski sums where supported.
+    /// @return the ambient H-representation, or an empty polytope on
+    /// empty input or hull computation failure.
+    template <typename TSpace>
+    static LatticePolytope
+    computeLatticePolytope( const LatticeSetByIntervals<TSpace>& input_points,
+                            bool make_minkowski_summable = false );
+
+    /// Returns the distinct hull vertices, including lower-dimensional cases.
+    /// In 2D Andrew's scan follows line reduction or lexicographic sorting.
+    /// The cycle starts at the lexicographic minimum and runs counterclockwise.
+    /// In 3D the bounding box selects direct QuickHull, sorted slices or
+    /// a grid of line extrema followed by slice scans and QuickHull.
+    /// See @ref dgtal_quickhull_selection for the selection rules.
+    /// @param input_points Input lattice points.
+    /// @param remove_duplicates Enable deduplication for QuickHull in higher
+    /// dimensions. The planar scan always handles duplicates.
+    /// @return Hull vertices, or an empty range on empty input or failure.
     static
     PointRange
     computeConvexHullVertices( const PointRange& input_points,
                                bool remove_duplicates = true );
 
+
+    /// Computes the ambient hull vertices using only the two global extrema
+    /// of each nonempty line of an interval set.
+    /// @tparam TSpace the space of the interval set, with the helper's point type.
+    /// @param[in] input_points the interval set.
+    /// @return the hull vertices, or an empty range on empty input or failure.
+    template <typename TSpace>
+    static PointRange
+    computeConvexHullVertices( const LatticeSetByIntervals<TSpace>& input_points );
+
+    /// Computes the 2D hull in a single coordinate slice, retaining the
+    /// original ambient coordinates. Returns vertices in counterclockwise
+    /// order in (x,y), beginning at the lexicographic minimum in that plane.
+    /// Empty inputs, singletons and segments produce zero, one and two points.
+    /// @param input_points The points in a single slice.
+    /// @param x,y The two varying coordinates.
+    /// @throws std::invalid_argument for invalid axes or distinct slices.
+    static PointRange computeConvexHull2D( const PointRange& input_points,
+                                           Dimension x = 0, Dimension y = 1 )
+      requires (dim >= 2);
+
+    /// Keeps the hull vertices of each coordinate slice. Coordinates other
+    /// than x and y form the slice key. The union of the returned points
+    /// generates the same ambient convex hull as the input.
+    /// @param input_points A point cloud, possibly with duplicates.
+    /// @param x,y Distinct valid axes spanning the slices.
+    static PointRange convexHullSliceCandidates( const PointRange& input_points,
+                                                 Dimension x = 0, Dimension y = 1 )
+      requires (dim >= 2);
+
+    /// Computes slice candidates from packed rows without enumerating their
+    /// points. One axis is the packing axis. By default the other is the
+    /// widest transverse axis (ties use the lowest axis index).
+    /// @tparam TSpace The interval set space, with the helper's point type.
+    /// @param input_points The packed point cloud.
+    template <typename TSpace>
+    static PointRange convexHullSliceCandidates( const LatticeSetByIntervals<TSpace>& input_points )
+      requires (dim >= 2);
+
+    /// Computes slice candidates from packed rows with an explicit second axis.
+    /// @tparam TSpace The interval set space, with the helper's point type.
+    /// @param input_points The packed point cloud.
+    /// @param transverse The slicing axis other than the packing axis.
+    template <typename TSpace>
+    static PointRange convexHullSliceCandidates( const LatticeSetByIntervals<TSpace>& input_points,
+                                                 Dimension transverse )
+      requires (dim >= 2);
+
+    /// Computes global hull vertices after planar slice reduction.
+    /// In dimension 2 the planar scan already gives the final vertices.
+    /// @param input_points A point cloud, possibly with duplicates.
+    /// @param x,y Distinct valid axes spanning the slices.
+    static PointRange computeConvexHullVerticesBySlices( const PointRange& input_points,
+                                                         Dimension x = 0, Dimension y = 1 )
+      requires (dim >= 2);
+
+    /// Computes global hull vertices from an interval set using the packing
+    /// axis and the widest transverse axis for the planar reduction.
+    /// @tparam TSpace The interval set space, with the helper's point type.
+    /// @param input_points The packed point cloud.
+    template <typename TSpace>
+    static PointRange computeConvexHullVerticesBySlices( const LatticeSetByIntervals<TSpace>& input_points )
+      requires (dim >= 2);
+
+    /// Reduces the input by scanning the extreme occupied bits of each
+    /// block and taking their hull within each coordinate slice.
+    /// @tparam TWord The word type of the standard DGtal::Splitter.
+    /// @tparam THash,TEqual,TAllocator The block map policies.
+    /// @param input_points A block set using the standard axial splitter.
+    /// @param transverse The other slicing axis. If absent, uses the widest
+    /// axis transverse to the word packing axis (axis 0).
+    /// @throws std::invalid_argument if the specified axis is invalid.
+    template <typename TWord, typename THash, typename TEqual, typename TAllocator>
+    static PointRange convexHullSliceCandidates(
+      const UnorderedSetByBlock<Point, Splitter<Point, TWord>, THash, TEqual, TAllocator>& input_points,
+      std::optional<Dimension> transverse = std::nullopt )
+      requires (dim >= 2);
+
+    /// Computes the global hull vertices from an axial block set.
+    /// @tparam TWord The word type of the standard DGtal::Splitter.
+    /// @tparam THash,TEqual,TAllocator The block map policies.
+    /// @param input_points A block set using the standard axial splitter.
+    /// @param transverse The other slicing axis, or no value for automatic selection.
+    template <typename TWord, typename THash, typename TEqual, typename TAllocator>
+    static PointRange computeConvexHullVerticesBySlices(
+      const UnorderedSetByBlock<Point, Splitter<Point, TWord>, THash, TEqual, TAllocator>& input_points,
+      std::optional<Dimension> transverse = std::nullopt )
+      requires (dim >= 2);
+
+    /// Extract the indexed boundary of a full-dimensional lattice hull.
+    /// In 2D consecutive extreme vertices define oriented edges. In 3D
+    /// automatic slice selection may reduce the input before QuickHull.
+    /// In higher dimensions QuickHull processes the original input.
+    /// @param[out] vertices Positions of extreme points.
+    /// @param[out] faces Vertex indices per geometric facet (cyclic in 3D).
+    /// @param[in] input_points Lattice points, distinct if deduplication is off.
+    /// @param[in] remove_duplicates Permit duplicate input points.
+    /// @param[out] neighbors Optional facet indices across ridges, in no
+    /// particular order. Entry i corresponds to faces[i].
+    /// @return True on success. Outputs are empty on failure, including
+    /// lower affine rank. Output ranges must be distinct from the input.
+    static bool computeConvexHullFacets(
+      PointRange& vertices, std::vector<IndexRange>& faces,
+      const PointRange& input_points, bool remove_duplicates = true,
+      std::vector<IndexRange>* neighbors = nullptr );
 
     /// Computes a surface mesh representation of the boundary of the
     /// convex hull of the given lattice points.
@@ -329,137 +453,94 @@ namespace DGtal
     computeSimplex( const PointRange& input_points,
                     bool remove_duplicates = true );
 
-    /// Computes the lattice polytope enclosing a range of distinct
-    /// points, arranged such that they do not form a full dimensional
-    /// polytope.
-    ///
-    /// @note Called internally by
-    /// ConvexityHelper::computeLatticePolytope and
-    /// ConvexityHelper::computeSimplex.
-    ///
-    /// @note This function works for dimension no greater than 3.
-    ///
-    /// @param[in,out] input_points a range of distinct points, which
-    /// may be changed by the method. More precisely a point may be
-    /// added (in 3D) to complete the set of points so that it forms a
-    /// full dimensional polytope.
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the given range of points,
-    /// or an empty polytope if the given range of points was not full
-    /// dimensional and dimension was greater than 3.
+    /// Compatibility entry point for building an ambient half-space representation.
+    /// Uses the saturated affine coordinates of GenericLatticeConvexHull
+    /// and supports arbitrary affine rank.
+    /// @param[in] input_points the input points. The reference is kept
+    /// for compatibility and the points are not modified.
+    /// @return the closed hull, or an empty polytope on empty input or failure.
+    /// @deprecated Use ConvexityHelper::computeLatticePolytope.
+    [[deprecated("Use computeLatticePolytope instead")]]
     static
     LatticePolytope
     computeDegeneratedLatticePolytope( PointRange& input_points );
 
-    /// Computes the vertices of the tightiest lattice polytope enclosing a
-    /// range of distinct points, arranged such that they do not form
-    /// a full dimensional polytope.
-    ///
-    /// @note Called internally by
-    /// ConvexityHelper::computeLatticePolytopeVertices.
-    ///
-    /// @note This function works for dimension no greater than 3.
-    ///
-    /// @param[in,out] input_points a range of distinct points, which
-    /// may be changed by the method. More precisely a point may be
-    /// added (in 3D) to complete the set of points so that it forms a
-    /// full dimensional polytope.
-    ///
-    /// @return the vertices of the tightiest bounded lattice polytope
-    /// including the given range of points,
-    /// or an empty set of vertices if the given range of points was not full
-    /// dimensional and dimension was greater than 3.
+    /// Compatibility entry point for computeConvexHullVertices.
+    /// @param[in] input_points the points, left unchanged.
+    /// @return the vertices of the convex hull, at any affine rank.
+    /// @deprecated Use ConvexityHelper::computeConvexHullVertices.
+    [[deprecated("Use computeConvexHullVertices instead")]]
     static
     PointRange
     computeDegeneratedConvexHullVertices( PointRange& input_points );
 
-    /// Computes the lattice polytope enclosing a triangle in
-    /// dimension 3. Takes care of degeneracies (non distinct points
-    /// or alignment).
-    ///
-    /// @param a any point
-    /// @param b any point
-    /// @param c any point
-    ///
-    /// @param[in] make_minkowski_summable Other constraints are added
-    /// so that we can perform axis aligned Minkowski sums on this
-    /// polytope. Useful for checking full convexity (see
-    /// moduleDigitalConvexity).
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the given triangle.
-    ///
-    /// @warning Implemented only in 3D.
-    static
-    LatticePolytope
-    compute3DTriangle( const Point& a, const Point& b, const Point& c,
-		       bool make_minkowski_summable = false );
+    /// Computes the closed triangle, including its segment and point degeneracies
+    /// in any ambient dimension of at least two.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @param c Third lattice vertex.
+    /// @param make_minkowski_summable Include supports for coordinate segment sums.
+    /// @return The closed convex hull in ambient coordinates.
+    /// @throws std::overflow_error if a primitive constraint cannot be stored.
+    /// @see @ref hc_polytopes
+    static LatticePolytope
+    computeTriangle( const Point& a, const Point& b, const Point& c,
+                     bool make_minkowski_summable = false );
 
-    /// Computes the lattice polytope enclosing an open triangle in
-    /// dimension 3. Takes care of degeneracies (non distinct points
-    /// or alignment).
-    ///
-    /// @param a any point
-    /// @param b any point
-    /// @param c any point
-    ///
-    /// @param[in] make_minkowski_summable Other constraints are added
-    /// so that we can perform axis aligned Minkowski sums on this
-    /// polytope. Useful for checking full convexity (see
-    /// moduleDigitalConvexity).
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the given open triangle
-    /// (i.e. without edges and vertices).
-    ///
-    /// @warning Implemented only in 3D.
-    static
-    LatticePolytope
-    compute3DOpenTriangle( const Point& a, const Point& b, const Point& c,
-			   bool make_minkowski_summable = false );
+    /// Computes the triangle without its edges and vertices
+    /// in any ambient dimension of at least two.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @param c Third lattice vertex.
+    /// @param make_minkowski_summable Include supports for coordinate segment sums.
+    /// @return A polytope with strict boundary constraints. Affinely dependent
+    /// inputs return the default invalid polytope. A valid open polytope
+    /// may contain no lattice points.
+    /// @throws std::overflow_error if a primitive constraint cannot be stored.
+    /// @see @ref hc_polytopes
+    static LatticePolytope
+    computeOpenTriangle( const Point& a, const Point& b, const Point& c,
+                     bool make_minkowski_summable = false );
 
-    /// Computes the lattice polytope enclosing a degenerated
-    /// triangle. The points must be aligned (or non distinct).
-    ///
-    /// @param a any point
-    /// @param b any point
-    /// @param c any point
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the given range of points.
-    static
-    LatticePolytope
-    computeDegeneratedTriangle( const Point& a, const Point& b, const Point& c );
-
-
-    /// Computes the lattice polytope enclosing a segment.
-    ///
-    /// @param a any point
-    /// @param b any point
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the closed segment
-    /// `[a,b]`. It is always Minkowski summable.
-    ///
-    /// @warning Implemented only in 3D.
-    static
-    LatticePolytope
+    /// Computes the summable closed segment, including a singleton
+    /// in any ambient dimension of at least two.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @return The closed convex hull in ambient coordinates.
+    /// @throws std::overflow_error if a primitive constraint cannot be stored.
+    /// @see @ref hc_polytopes
+    static LatticePolytope
     computeSegment( const Point& a, const Point& b );
 
-    /// Computes the lattice polytope enclosing an open segment.
-    ///
-    /// @param a any point
-    /// @param b any point
-    ///
-    /// @return the tightiest bounded lattice polytope
-    /// (i.e. H-representation) including the open segment
-    /// `]a,b[`. It is always Minkowski summable.
-    ///
-    /// @warning Implemented only in 3D.
-    static
-    LatticePolytope
+    /// Computes the segment without its endpoints
+    /// in any ambient dimension of at least two.
+    /// @param a First lattice vertex.
+    /// @param b Second lattice vertex.
+    /// @return A polytope with strict boundary constraints. Affinely dependent
+    /// inputs return the default invalid polytope. A valid open polytope
+    /// may contain no lattice points.
+    /// @throws std::overflow_error if a primitive constraint cannot be stored.
+    /// @see @ref hc_polytopes
+    static LatticePolytope
     computeOpenSegment( const Point& a, const Point& b );
+
+    /// @deprecated Use computeTriangle in every dimension.
+    [[deprecated("Use computeTriangle instead")]]
+    static LatticePolytope
+    compute3DTriangle(const Point& a, const Point& b, const Point& c, bool summable=false)
+    { return computeTriangle(a,b,c,summable); }
+
+    /// @deprecated Use computeOpenTriangle in every dimension.
+    [[deprecated("Use computeOpenTriangle instead")]]
+    static LatticePolytope
+    compute3DOpenTriangle(const Point& a, const Point& b, const Point& c, bool summable=false)
+    { return computeOpenTriangle(a,b,c,summable); }
+
+    /// @deprecated Use computeTriangle in every dimension.
+    [[deprecated("Use computeTriangle instead")]]
+    static LatticePolytope
+    computeDegeneratedTriangle(const Point& a, const Point& b, const Point& c)
+    { return computeTriangle(a,b,c,true); }
 
     /// @}
 
@@ -680,6 +761,24 @@ namespace DGtal
                                   std::vector< IndexRange >& face_vertices );
 
     /// @}
+
+  private:
+    /// Final hull stages. Explicit slice calls also use these to avoid
+    /// selecting a second reduction on the already reduced candidates.
+    static PointRange directVertices( const PointRange&, bool );
+    static LatticePolytope directPolytope( const PointRange&, bool, bool );
+
+    /// @param[in] cycle Distinct planar hull vertices in counterclockwise order.
+    /// @return Closed intersection of the bounding box and edge half-planes.
+    static LatticePolytope planarPolytope( const PointRange& cycle ) requires (dim == 2);
+
+    /// Builds the ambient representation for a reduced-rank hull,
+    /// preserving the specialized summable segment representations.
+    /// @param[in] input_points the input lattice points.
+    /// @return the closed hull, or an empty polytope on empty input or failure.
+    /// @param[in] simplex a known maximal simplex in input indices, or null.
+    static LatticePolytope computeReducedLatticePolytope(
+      const PointRange& input_points, const IndexRange* simplex = nullptr );
 
   }; // class ConvexityHelper
 

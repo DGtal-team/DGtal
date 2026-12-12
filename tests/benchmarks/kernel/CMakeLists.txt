@@ -4,6 +4,7 @@ set(DGTAL_BENCH_SRC
     benchmarkHyperRectDomain-catch
     benchmarkHyperRectDomain-google
     benchmarkSetContainer
+    benchmarkDigitalSetMemory
 )
 
 foreach(FILE ${DGTAL_BENCH_SRC})

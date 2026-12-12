@@ -35,6 +35,7 @@
 #include "DGtal/kernel/SpaceND.h"
 #include "DGtal/topology/KhalimskySpaceND.h"
 #include "DGtal/geometry/volumes/CellGeometry.h"
+#include "DGtal/kernel/LatticeSetByIntervals.h"
 #include "DGtal/geometry/volumes/DigitalConvexity.h"
 #include "DGtalCatch.h"
 ///////////////////////////////////////////////////////////////////////////////
@@ -47,11 +48,18 @@ using namespace DGtal;
 // Functions for testing class CellGeometry.
 ///////////////////////////////////////////////////////////////////////////////
 
-SCENARIO( "CellGeometry< Z2 > segment tests", "[cell_geometry][2d][segment]" )
+using KSpace2 = KhalimskySpaceND<2, int>;
+using KSpace3 = KhalimskySpaceND<3, int>;
+template <typename KSpace>
+using IntervalCellGeometry =
+  CellGeometry<KSpace, LatticeSetByIntervals<typename KSpace::Space>>;
+
+TEMPLATE_TEST_CASE( "CellGeometry< Z2 > segment tests", "[cell_geometry][2d][segment]",
+                    CellGeometry<KSpace2>, IntervalCellGeometry<KSpace2> )
 {
   typedef KhalimskySpaceND<2,int>          KSpace;
   typedef KSpace::Point                    Point;
-  typedef CellGeometry< KSpace >           CGeometry;
+  using CGeometry = TestType;
   typedef DigitalConvexity< KSpace >       DConvexity;
 
   KSpace K;
@@ -114,11 +122,12 @@ SCENARIO( "CellGeometry< Z2 > segment tests", "[cell_geometry][2d][segment]" )
   }
 }
 
-SCENARIO( "CellGeometry< Z3 > segment tests", "[cell_geometry][3d][segment]" )
+TEMPLATE_TEST_CASE( "CellGeometry< Z3 > segment tests", "[cell_geometry][3d][segment]",
+                    CellGeometry<KSpace3>, IntervalCellGeometry<KSpace3> )
 {
   typedef KhalimskySpaceND<3,int>          KSpace;
   typedef KSpace::Point                    Point;
-  typedef CellGeometry< KSpace >           CGeometry;
+  using CGeometry = TestType;
   typedef DigitalConvexity< KSpace >       DConvexity;
 
   KSpace K;
@@ -174,11 +183,12 @@ SCENARIO( "CellGeometry< Z3 > segment tests", "[cell_geometry][3d][segment]" )
   }
 }
 
-SCENARIO( "CellGeometry< Z2 > unit tests", "[cell_geometry][2d]" )
+TEMPLATE_TEST_CASE( "CellGeometry< Z2 > unit tests", "[cell_geometry][2d]",
+                    CellGeometry<KSpace2>, IntervalCellGeometry<KSpace2> )
 {
   typedef KhalimskySpaceND<2,int>          KSpace;
   typedef KSpace::Point                    Point;
-  typedef CellGeometry< KSpace >           CGeometry;
+  using CGeometry = TestType;
 
   KSpace K;
   K.init( Point( -5, -5 ), Point( 10, 10 ), true );
@@ -197,12 +207,13 @@ SCENARIO( "CellGeometry< Z2 > unit tests", "[cell_geometry][2d]" )
   }
 }
 
-SCENARIO( "CellGeometry< Z3 > unit tests", "[cell_geometry][3d]" )
+TEMPLATE_TEST_CASE( "CellGeometry< Z3 > unit tests", "[cell_geometry][3d]",
+                    CellGeometry<KSpace3>, IntervalCellGeometry<KSpace3> )
 {
   typedef KhalimskySpaceND<3,int>          KSpace;
   typedef KSpace::Space                    Space;
   typedef KSpace::Point                    Point;
-  typedef CellGeometry< KSpace >           CGeometry;
+  using CGeometry = TestType;
   typedef HyperRectDomain<Space>           Domain;
 
   KSpace K;
@@ -235,12 +246,13 @@ SCENARIO( "CellGeometry< Z3 > unit tests", "[cell_geometry][3d]" )
   }
 }
 
-SCENARIO( "CellGeometry< Z2 > intersections", "[cell_geometry][2d]" )
+TEMPLATE_TEST_CASE( "CellGeometry< Z2 > intersections", "[cell_geometry][2d]",
+                    CellGeometry<KSpace2>, IntervalCellGeometry<KSpace2> )
 {
   typedef KhalimskySpaceND<2,int>          KSpace;
   typedef KSpace::Point                    Point;
   typedef KSpace::Space                    Space;
-  typedef CellGeometry< KSpace >           CGeometry;
+  using CGeometry = TestType;
   typedef BoundedLatticePolytope< Space >  Polytope;
 
   GIVEN( "A simplex P={ Point(0,0), Point(4,2), Point(-1,4) }" ) {
@@ -277,12 +289,13 @@ SCENARIO( "CellGeometry< Z2 > intersections", "[cell_geometry][2d]" )
   }
 }
 
-SCENARIO( "CellGeometry< Z3 > intersections", "[cell_geometry][3d]" )
+TEMPLATE_TEST_CASE( "CellGeometry< Z3 > intersections", "[cell_geometry][3d]",
+                    CellGeometry<KSpace3>, IntervalCellGeometry<KSpace3> )
 {
   typedef KhalimskySpaceND<3,int>          KSpace;
   typedef KSpace::Point                    Point;
   typedef KSpace::Space                    Space;
-  typedef CellGeometry< KSpace >           CGeometry;
+  using CGeometry = TestType;
   typedef BoundedLatticePolytope< Space >  Polytope;
 
   GIVEN( "A simplex P={ Point(0,0,0), Point(4,2,1), Point(-1,4,1), Point(3,3,5) }" ) {
@@ -328,13 +341,13 @@ SCENARIO( "CellGeometry< Z3 > intersections", "[cell_geometry][3d]" )
   }
 }
 
-SCENARIO( "CellGeometry< Z2 > rational intersections",
-          "[cell_geometry][2d][rational]" )
+TEMPLATE_TEST_CASE( "CellGeometry< Z2 > rational intersections", "[cell_geometry][2d][rational]",
+                    CellGeometry<KSpace2>, IntervalCellGeometry<KSpace2> )
 {
   typedef KhalimskySpaceND<2,int>          KSpace;
   typedef KSpace::Point                    Point;
   typedef KSpace::Space                    Space;
-  typedef CellGeometry< KSpace >           CGeometry;
+  using CGeometry = TestType;
   typedef BoundedRationalPolytope< Space >  Polytope;
 
   GIVEN( "A rational simplex P={ Point(0/4,0/4), Point(17/4,8/4), Point(-5/4,15/4) }" ) {
@@ -381,16 +394,16 @@ SCENARIO( "CellGeometry< Z2 > rational intersections",
                <= intersected_cover.computeNbCells( 2 ) );
     }
   }
-} // SCENARIO( "CellGeometry< Z2 > rational intersections","[cell_geometry][2d][rational]" )
+}
 
 
-SCENARIO( "CellGeometry< Z3 > rational intersections",
-          "[cell_geometry][3d]{rational]" )
+TEMPLATE_TEST_CASE( "CellGeometry< Z3 > rational intersections", "[cell_geometry][3d]{rational]",
+                    CellGeometry<KSpace3>, IntervalCellGeometry<KSpace3> )
 {
   typedef KhalimskySpaceND<3,int>           KSpace;
   typedef KSpace::Point                     Point;
   typedef KSpace::Space                     Space;
-  typedef CellGeometry< KSpace >            CGeometry;
+  using CGeometry = TestType;
   typedef BoundedRationalPolytope< Space >  Polytope;
 
   GIVEN( "A simplex P={ Point(1/2,0/2,-1/2), Point(7/2,3/2,1/2), Point(-2/2,9/2,3/2), Point(6/2,7/2,10/2) }" ) {
@@ -422,9 +435,57 @@ SCENARIO( "CellGeometry< Z3 > rational intersections",
       REQUIRE( touched_points_cover.subset( intersected_cover, 3 ) );
     }
   }
-} // SCENARIO( "CellGeometry< Z3 > rational intersections", "[cell_geometry][3d]{rational]" )
+}
 
 
 
 //                                                                           //
 ///////////////////////////////////////////////////////////////////////////////
+
+SCENARIO( "CellGeometry supports block and interval point sets",
+          "[cell_geometry][storage]" )
+{
+  using KSpace = KhalimskySpaceND<2, int>;
+  using Point = KSpace::Point;
+  using Blocks = CellGeometry<KSpace>;
+  using Intervals = CellGeometry<KSpace, LatticeSetByIntervals<KSpace::Space>>;
+  KSpace K;
+  REQUIRE( K.init( Point( -8, -8 ), Point( 8, 8 ), true ) );
+  Blocks blocks( K, 0, 2, false );
+  Intervals intervals( K, 0, 2, false );
+  Blocks extraBlocks( K, 0, 2, false );
+  Intervals extraIntervals( K, 0, 2, false );
+  const auto compare = []( const auto& a, const auto& b )
+    {
+      CHECK( a.nbCells() == b.nbCells() );
+      for ( Dimension k = 0; k <= 2; ++k )
+        {
+          auto pa = a.getKPoints( k );
+          auto pb = b.getKPoints( k );
+          std::sort( pa.begin(), pa.end() );
+          std::sort( pb.begin(), pb.end() );
+          CHECK( pa == pb );
+        }
+    };
+  const DigitalConvexity<KSpace> convexity( K );
+  const auto triangle = convexity.makeSimplex( { Point( -3, -2 ), Point( 1, -2 ),
+                                                Point( -3, 1 ) } );
+  blocks.addCellsTouchingPolytope( triangle );
+  intervals.addCellsTouchingPolytope( triangle );
+  compare( blocks, intervals );
+
+  const std::vector<Point> isolated{ Point( 4, 4 ), Point( 5, 4 ) };
+  extraBlocks.addCellsTouchingPoints( isolated.begin(), isolated.end() );
+  extraIntervals.addCellsTouchingPoints( isolated.begin(), isolated.end() );
+  CHECK_FALSE( extraBlocks.subset( blocks ) );
+  CHECK_FALSE( extraIntervals.subset( intervals ) );
+  CHECK_FALSE( extraIntervals.subset( intervals, 1 ) );
+
+  blocks += extraBlocks;
+  intervals += extraIntervals;
+  compare( blocks, intervals );
+  CHECK( extraBlocks.subset( blocks ) );
+  CHECK( extraIntervals.subset( intervals ) );
+  for ( Dimension k = 0; k <= 2; ++k )
+    CHECK( extraIntervals.subset( intervals, k ) == extraBlocks.subset( blocks, k ) );
+}
