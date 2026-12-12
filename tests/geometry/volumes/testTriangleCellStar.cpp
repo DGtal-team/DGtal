@@ -1,3 +1,33 @@
+/**
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU Lesser General Public License as
+ *  published by the Free Software Foundation, either version 3 of the
+ *  License, or  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ **/
+
+/**
+ * @file testTriangleCellStar.cpp
+ * @ingroup Tests
+ * @author Jacques-Olivier Lachaud (\c jacques-olivier.lachaud@univ-savoie.fr )
+ * Laboratory of Mathematics (CNRS, UMR 5127), University of Savoie, France
+ *
+ * @date 2026/12/04
+ *
+ * Functions for testing class BoundedLatticePolytope.
+ *
+ * This file is part of the DGtal library.
+ */
+
+///////////////////////////////////////////////////////////////////////////////
 // Independent exact reference for small coordinates. In barycentric
 // coordinates the feasible region is bounded. If nonempty, it contains
 // an intersection of two independent active constraint lines, even
@@ -12,6 +42,8 @@ static void check(bool ok)
   if (!ok) throw std::runtime_error("Triangle cell star mismatch");
 }
 
+// Establishes the constraints related to a triangle abc (open or not)
+// and checks that q belongs to it.
 template<class P>
 std::pair<bool,bool> touches(const P& a,const P& b,const P& c,const P& q,bool open=false)
 {
@@ -53,6 +85,9 @@ std::pair<bool,bool> touches(const P& a,const P& b,const P& c,const P& q,bool op
     [](auto w){return w.needsSlack;})};
 }
 
+// Checks all optimized methods to compute the star of the cover of a
+// segment or a triangle in arbitrary dimension, and the related
+// problems of full subconvexity and covering.
 template<unsigned D>
 void exercise()
 {
@@ -181,6 +216,7 @@ int main()
       check(fast.isFullySubconvex(x,y,z,cells,true));
       check(fast.isFullyCovered(x,y,safe.CoverCvxH(x,y)));
     }
+  // overflow check.
   bool threw=false;
   try { dc.StarCvxH(P::diagonal(std::numeric_limits<int>::max()),a,b); }
   catch (const std::overflow_error&) { threw=true; }
