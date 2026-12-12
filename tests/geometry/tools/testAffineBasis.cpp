@@ -393,7 +393,7 @@ SCENARIO( "AffineBasis< Z10 > LLL tests", "[affine_basis][10d][LLL]" )
   typedef AffineBasis< Point >             Basis;
 
 
-  WHEN( "Using basis is unimodular" ) {
+  WHEN( "Input basis is unimodular" ) {
     // when the matrix is unimodular, outputs canonic vectors.
     std::vector< Point > B = {
       Point{   -3,   10,   47,   61,  -53, -126,  713,  601,-1476, 1569},

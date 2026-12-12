@@ -489,12 +489,12 @@ DGtal::functions::computeUnimodularRowEchelonForm(
 
       for ( std::size_t i = rank + 1; i < rows; ++i )
         {
-          const TComponent a = A[ rank ][ col ];
-          const TComponent b = A[ i ][ col ];
+          const TComponent a = A[ rank ][ col ]; // pivot row to keep, first term becomes g
+          const TComponent b = A[ i ][ col ];    // row to reduce, first term becomes 0
           if ( b == 0 ) continue;
           TComponent x, y;
           const TComponent g = functions::extendedGcd( x, y, a, b );
-          const TComponent lowerLeft = -( b / g );
+          const TComponent lowerLeft  = -( b / g );
           const TComponent lowerRight = a / g;
           // The two-row operation has determinant (x*a + y*b)/g = 1.
           // Apply it to U as well, preserving A = U * (original A).

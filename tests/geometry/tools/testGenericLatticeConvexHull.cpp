@@ -445,3 +445,76 @@ TEST_CASE("ConvexityHelper recovers a rank-three box in four dimensions",
   CHECK_FALSE(poly.isInside(P{2,2,2,3}));
   CHECK(poly.count()==125);
 }
+
+namespace {
+template <DGtal::Dimension D>
+void checkAffineClouds()
+{
+  using Hull = DGtal::GenericLatticeConvexHull<D, int, std::int64_t>;
+  using Point = typename Hull::Point;
+  std::mt19937 engine( 1709 + D );
+  std::uniform_int_distribution<int> offset( -5, 5 ), interiorCoordinate( -2, 2 );
+
+  for ( DGtal::Dimension r = 1; r <= D; ++r )
+    {
+      CAPTURE( D, r );
+      Point origin = Point::zero;
+      for ( DGtal::Dimension j = 0; j < D; ++j ) origin[j] = offset( engine );
+
+      // The leading r-by-r block is unit lower triangular, hence has rank r.
+      std::vector<Point> directions;
+      for ( DGtal::Dimension i = 0; i < r; ++i )
+        {
+          Point v = Point::base( i );
+          for ( DGtal::Dimension j = i + 1; j < D; ++j )
+            v[j] = (i + j) % 2 ? -1 : 1;
+          directions.push_back( v );
+        }
+
+      // The corners fix the hull as an affine image of [-3,3]^r.
+      std::vector<Point> input;
+      for ( unsigned mask = 0; mask < (1u << r); ++mask )
+        {
+          Point corner = origin;
+          for ( DGtal::Dimension i = 0; i < r; ++i )
+            corner += ((mask & (1u << i)) ? 3 : -3) * directions[i];
+          input.push_back( corner );
+        }
+      std::vector<Point> interior;
+      for ( unsigned sample = 0; sample < 20; ++sample )
+        {
+          Point p = origin;
+          for ( const auto& v : directions ) p += interiorCoordinate( engine ) * v;
+          interior.push_back( p );
+        }
+      input.insert( input.end(), interior.begin(), interior.end() );
+      std::shuffle( input.begin(), input.end(), engine );
+
+      Hull hull;
+      REQUIRE( hull.compute( input ) );
+      REQUIRE( hull.affine_dimension == r );
+      auto poly = hull.makeAmbientPolytope();
+      REQUIRE( poly.isValid() );
+      for ( const auto& p : input ) CHECK( poly.isInside( p ) );
+
+      // These 2r witnesses enclose a relative neighborhood of p by convexity.
+      for ( const auto& p : interior )
+        for ( const auto& v : directions )
+          {
+            CHECK( poly.isInside( p - v ) );
+            CHECK( poly.isInside( p + v ) );
+          }
+      CHECK_FALSE( poly.isInside( origin + 4 * directions.front() ) );
+      if ( r < D ) CHECK_FALSE( poly.isInside( origin + Point::base( r ) ) );
+    }
+}
+}
+
+TEST_CASE( "Generated lattice clouds have the prescribed affine rank and relative interior",
+           "[generic_lattice_convex_hull][affine_cloud]" )
+{
+  checkAffineClouds<1>();
+  checkAffineClouds<2>();
+  checkAffineClouds<3>();
+  checkAffineClouds<4>();
+}
