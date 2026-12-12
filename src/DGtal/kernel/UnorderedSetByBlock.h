@@ -22,6 +22,7 @@
  *
  * @date 2020/04/24
  *
+ * Header file for class UnorderedSetByBlock.
  */
 #ifndef UNORDEREDSETBYBLOCK_HPP
 #define UNORDEREDSETBYBLOCK_HPP

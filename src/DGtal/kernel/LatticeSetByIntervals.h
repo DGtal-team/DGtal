@@ -22,6 +22,7 @@
  *
  * @date 2020/04/24
  *
+ * Header class for class LatticeSetByIntervals.
  */
 
 #if defined(LatticeSetByIntervals_RECURSES)

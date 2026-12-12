@@ -22,6 +22,7 @@
  *
  * @date 2020/04/24
  *
+ * Header file for class IntegralIntervals.
  */
 
 #if defined(IntegralIntervals_RECURSES)

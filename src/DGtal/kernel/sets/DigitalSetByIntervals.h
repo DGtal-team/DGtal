@@ -24,6 +24,7 @@
  *
  * @date 2026/12/01
  *
+ * Header file for type DigitalSetByIntervals.
  */
 
 #pragma once

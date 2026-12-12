@@ -22,7 +22,7 @@
  *
  * @date 2026/12/04
  *
- * Functions for testing class BoundedLatticePolytope.
+ * Functions for testing class DigitalConvexity specific to segment and triangles.
  *
  * This file is part of the DGtal library.
  */
