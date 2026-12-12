@@ -129,6 +129,7 @@ namespace DGtal::detail
               using A = AffineGeometry<W>;
               const W origin = A::transform(points.front());
               std::vector<W> directions, witnesses{origin};
+              // lambda used to progressively find affine dimension.
               const auto spans = [&](const P& p) {
                 const W q = A::transform(p);
                 if (A::addIfIndependent(directions,q-origin,0.0))
@@ -140,8 +141,10 @@ namespace DGtal::detail
               // certify reduced rank. Repeated probes cannot change rank.
               for (std::size_t i=points.size()-1; i>0; i/=2)
                 if (spans(points[i])) return full<Internal>(points,cap);
+              // if sparsed search did not work, try exhaustive search
               for (const auto& p : points)
                 if (spans(p)) return full<Internal>(points,cap);
+              // the span was not full dimensional, go to lower dimension.
               if (directions.size()>1)
                 return reduced<P::dimension-1,Internal>(points,AffineLatticeBasis<W>(witnesses),cap);
             }
@@ -164,7 +167,7 @@ namespace DGtal::detail
     static bool isConvex(const std::vector<P>& candidates, std::size_t cardinality, bool safe)
     {
       Limit cap;
-      if (cardinality<std::numeric_limits<std::size_t>::max()) cap=cardinality+1;
+      if (cardinality < std::numeric_limits<std::size_t>::max()) cap=cardinality+1;
       return count(candidates,safe,cap)==cardinality;
     }
 

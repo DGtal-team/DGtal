@@ -232,6 +232,7 @@ namespace DGtal
     /// Constructor from range
     /// @tparam InputIterator the type of forward iterator on a range of integer values.
     /// @param it,itE the range of integer values.
+    /// @note values may not be sorted, duplicates are possible.
     template <typename InputIterator>
     IntegralIntervals( InputIterator it, InputIterator itE )
     {
@@ -264,6 +265,7 @@ namespace DGtal
     /// @throws std::overflow_error if the cardinality does not fit in Size.
     Size size() const
     {
+      // Just counts the size of each interval, but takes care of possible overflow.
       Size total = 0;
       for (const auto& [lo, hi] : myData)
       {
@@ -276,7 +278,7 @@ namespace DGtal
           if (span >= available) throw std::overflow_error("IntegralIntervals::size");
           total += static_cast<Size>(span) + 1;
         }
-        else
+        else // unbounded integer type
         {
           const Integer span = hi - lo;
           if (span >= Integer(available)) throw std::overflow_error("IntegralIntervals::size");
@@ -304,7 +306,7 @@ namespace DGtal
       std::set<Integer> S;
       for ( const auto& I : myData )
         for (Integer x = I.first; ; ++x)
-        {
+          { // faster insertion at end of set, since it is sorted
           S.emplace_hint(S.end(), x);
           if (x == I.second) break;
         }

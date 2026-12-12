@@ -19,6 +19,11 @@
 /**
  * @file DigitalSetByIntervals.h
  * @brief A digital set with axis-aligned runs of consecutive integer points.
+ * @author Jacques-Olivier Lachaud (\c jacques-olivier.lachaud@univ-savoie.fr )
+ * Laboratory of Mathematics (CNRS, UMR 5807), University of Savoie, France
+ *
+ * @date 2026/12/01
+ *
  */
 
 #pragma once
