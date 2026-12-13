@@ -40,25 +40,25 @@ using namespace DGtal;
 // Functions for testing class CountedConstPtrOrConstPtr.
 ///////////////////////////////////////////////////////////////////////////////
 
-struct _A {
-  _A( int _a ) : a( _a )
+struct DummyA {
+  DummyA( int _a ) : a( _a )
   {
     ++nb;
     trace.info() << "#" << nb << " A::A( int ), a is " << a << std::endl;
   }
-  _A( const _A& other ) : a( other.a )
+  DummyA( const DummyA& other ) : a( other.a )
   {
     ++nb;
     trace.info() << "#" << nb << " A::A( const A& ), a is " << a << std::endl;
   }
-  _A& operator=( const _A& other )
+  DummyA& operator=( const DummyA& other )
   {
     if ( this != &other )
       a = other.a;
     trace.info() << "#" << nb << " A::op=( const A& ), a is " << a << std::endl;
     return *this;
   }
-  ~_A()
+  ~DummyA()
   {
     --nb;
     trace.info() << "#" << nb << " A::~A(), a was " << a << std::endl;
@@ -67,7 +67,7 @@ struct _A {
   int a;
 };
 
-int _A::nb = 0;
+int DummyA::nb = 0;
 
 bool testCountedConstPtrOrConstPtrMemory()
 {
@@ -77,72 +77,72 @@ bool testCountedConstPtrOrConstPtrMemory()
 
   trace.beginBlock ( "An invalid CountedConstPtrOrConstPtr does not create any instance." );
   {
-    CountedConstPtrOrConstPtr<_A> cptr;
+    CountedConstPtrOrConstPtr<DummyA> cptr;
   }
-  ++nb; nbok += _A::nb == 0 ? 1 : 0;
+  ++nb; nbok += DummyA::nb == 0 ? 1 : 0;
   trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 0" << std::endl;
   trace.endBlock();
 
   trace.beginBlock ( "A CountedConstPtrOrConstPtr can be used as a simple pointer on an object without acquiring it." );
   {
-    _A a( 17 );
-    ++nb; nbok += _A::nb == 1 ? 1 : 0;
+    DummyA a( 17 );
+    ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
     {
-      CountedConstPtrOrConstPtr<_A> cptr( &a, false );
-      ++nb; nbok += _A::nb == 1 ? 1 : 0;
+      CountedConstPtrOrConstPtr<DummyA> cptr( &a, false );
+      ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
       trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
       ++nb; nbok += cptr.isSimple() ? 1 : 0;
       trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.isSimple()" << std::endl;
     }
-    ++nb; nbok += _A::nb == 1 ? 1 : 0;
+    ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
   }
-  ++nb; nbok += _A::nb == 0 ? 1 : 0;
+  ++nb; nbok += DummyA::nb == 0 ? 1 : 0;
   trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 0" << std::endl;
   trace.endBlock();
 
   trace.beginBlock ( "CountedConstPtrOrConstPtr can be used as a smart pointer with acquisition and automatic deallocation." );
   {
-    CountedConstPtrOrConstPtr<_A> cptr( new _A( 10 ) );
-    ++nb; nbok += _A::nb == 1 ? 1 : 0;
+    CountedConstPtrOrConstPtr<DummyA> cptr( new DummyA( 10 ) );
+    ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
     ++nb; nbok += cptr.isSmart() ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.isSmart()" << std::endl;
   }
-  ++nb; nbok += _A::nb == 0 ? 1 : 0;
+  ++nb; nbok += DummyA::nb == 0 ? 1 : 0;
   trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 0" << std::endl;
   trace.endBlock();
 
   trace.beginBlock ( "CountedConstPtrOrConstPtr can be initialized with = CountedConstPtrOrConstPtr<A>( pointer )." );
   {
-    CountedConstPtrOrConstPtr<_A> cptr =  CountedConstPtrOrConstPtr<_A>( new _A( 5 ) );
-    ++nb; nbok += _A::nb == 1 ? 1 : 0;
+    CountedConstPtrOrConstPtr<DummyA> cptr =  CountedConstPtrOrConstPtr<DummyA>( new DummyA( 5 ) );
+    ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
     ++nb; nbok += cptr.isSmart() ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.isSmart()" << std::endl;
   }
-  ++nb; nbok += _A::nb == 0 ? 1 : 0;
+  ++nb; nbok += DummyA::nb == 0 ? 1 : 0;
   trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 0" << std::endl;
   trace.endBlock();
 
   trace.beginBlock ( "CountedConstPtrOrConstPtr can be initialized with = CountedPtr<A>( pointer )." );
   {
-    CountedConstPtrOrConstPtr<_A> cptr =  CountedPtr<_A>( new _A( 5 ) );
-    ++nb; nbok += _A::nb == 1 ? 1 : 0;
+    CountedConstPtrOrConstPtr<DummyA> cptr =  CountedPtr<DummyA>( new DummyA( 5 ) );
+    ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
     ++nb; nbok += cptr.isSmart() ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.isSmart()" << std::endl;
   }
-  ++nb; nbok += _A::nb == 0 ? 1 : 0;
+  ++nb; nbok += DummyA::nb == 0 ? 1 : 0;
   trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 0" << std::endl;
   trace.endBlock();
 
   trace.beginBlock ( "CountedConstPtrOrConstPtr allows to share objects." );
   {
-    CountedConstPtrOrConstPtr<_A> cptr( new _A( 7 ) );
-    CountedConstPtrOrConstPtr<_A> cptr2 = cptr;
-    ++nb; nbok += _A::nb == 1 ? 1 : 0;
+    CountedConstPtrOrConstPtr<DummyA> cptr( new DummyA( 7 ) );
+    CountedConstPtrOrConstPtr<DummyA> cptr2 = cptr;
+    ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
     ++nb; nbok += cptr.get() == cptr2.get() ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.get() == cptr2.get()" << std::endl;
@@ -151,15 +151,15 @@ bool testCountedConstPtrOrConstPtrMemory()
     ++nb; nbok += cptr2.count() == 2 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr2.count() == 2" << std::endl;
   }
-  ++nb; nbok += _A::nb == 0 ? 1 : 0;
+  ++nb; nbok += DummyA::nb == 0 ? 1 : 0;
   trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 0" << std::endl;
   trace.endBlock();
 
   trace.beginBlock ( "CountedConstPtrOrConstPtr allows to share objects with CountedPtr." );
   {
-    CountedPtr<_A> cptr( new _A( 7 ) );
-    CountedConstPtrOrConstPtr<_A> cptr2 = cptr;
-    ++nb; nbok += _A::nb == 1 ? 1 : 0;
+    CountedPtr<DummyA> cptr( new DummyA( 7 ) );
+    CountedConstPtrOrConstPtr<DummyA> cptr2 = cptr;
+    ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
     ++nb; nbok += cptr.get() == cptr2.get() ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.get() == cptr2.get()" << std::endl;
@@ -168,15 +168,15 @@ bool testCountedConstPtrOrConstPtrMemory()
     ++nb; nbok += cptr2.count() == 2 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr2.count() == 2" << std::endl;
   }
-  ++nb; nbok += _A::nb == 0 ? 1 : 0;
+  ++nb; nbok += DummyA::nb == 0 ? 1 : 0;
   trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 0" << std::endl;
   trace.endBlock();
 
   trace.beginBlock ( "CountedConstPtrOrConstPtr allows to share objects with CountedPtrOrPtr." );
   {
-    CountedPtrOrPtr<_A> cptr( new _A( 7 ) );
-    CountedConstPtrOrConstPtr<_A> cptr2 = cptr;
-    ++nb; nbok += _A::nb == 1 ? 1 : 0;
+    CountedPtrOrPtr<DummyA> cptr( new DummyA( 7 ) );
+    CountedConstPtrOrConstPtr<DummyA> cptr2 = cptr;
+    ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
     ++nb; nbok += cptr.get() == cptr2.get() ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.get() == cptr2.get()" << std::endl;
@@ -185,20 +185,20 @@ bool testCountedConstPtrOrConstPtrMemory()
     ++nb; nbok += cptr2.count() == 2 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr2.count() == 2" << std::endl;
   }
-  ++nb; nbok += _A::nb == 0 ? 1 : 0;
+  ++nb; nbok += DummyA::nb == 0 ? 1 : 0;
   trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 0" << std::endl;
   trace.endBlock();
 
   trace.beginBlock ( "CountedConstPtrOrConstPtr are smart wrt assignment." );
   {
-    CountedConstPtrOrConstPtr<_A> cptr( new _A( 3 ) );
-    CountedConstPtrOrConstPtr<_A> cptr2( new _A( 12 ) );
-    ++nb; nbok += _A::nb == 2 ? 1 : 0;
+    CountedConstPtrOrConstPtr<DummyA> cptr( new DummyA( 3 ) );
+    CountedConstPtrOrConstPtr<DummyA> cptr2( new DummyA( 12 ) );
+    ++nb; nbok += DummyA::nb == 2 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 2" << std::endl;
     ++nb; nbok += cptr.get() != cptr2.get() ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.get() != cptr2.get()" << std::endl;
     cptr = cptr2;
-    ++nb; nbok += _A::nb == 1 ? 1 : 0;
+    ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
     ++nb; nbok += cptr.get()->a == 12 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.get()->a == 12" << std::endl;
@@ -210,20 +210,20 @@ bool testCountedConstPtrOrConstPtrMemory()
     ++nb; nbok += cptr2.count() == 2 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr2.count() == 2" << std::endl;
   }
-  ++nb; nbok += _A::nb == 0 ? 1 : 0;
+  ++nb; nbok += DummyA::nb == 0 ? 1 : 0;
   trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 0" << std::endl;
   trace.endBlock();
 
   trace.beginBlock ( "CountedConstPtrOrConstPtr and CountedPtr are smart wrt assignment." );
   {
-    CountedConstPtrOrConstPtr<_A> cptr( new _A( 3 ) );
-    CountedPtr<_A> cptr2( new _A( 12 ) );
-    ++nb; nbok += _A::nb == 2 ? 1 : 0;
+    CountedConstPtrOrConstPtr<DummyA> cptr( new DummyA( 3 ) );
+    CountedPtr<DummyA> cptr2( new DummyA( 12 ) );
+    ++nb; nbok += DummyA::nb == 2 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 2" << std::endl;
     ++nb; nbok += cptr.get() != cptr2.get() ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.get() != cptr2.get()" << std::endl;
     cptr = cptr2;
-    ++nb; nbok += _A::nb == 1 ? 1 : 0;
+    ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
     ++nb; nbok += cptr.get()->a == 12 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.get()->a == 12" << std::endl;
@@ -234,20 +234,20 @@ bool testCountedConstPtrOrConstPtrMemory()
     ++nb; nbok += cptr2.count() == 2 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr2.count() == 2" << std::endl;
   }
-  ++nb; nbok += _A::nb == 0 ? 1 : 0;
+  ++nb; nbok += DummyA::nb == 0 ? 1 : 0;
   trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 0" << std::endl;
   trace.endBlock();
 
   trace.beginBlock ( "CountedConstPtrOrConstPtr and CountedPtrOrPtr are smart wrt assignment." );
   {
-    CountedConstPtrOrConstPtr<_A> cptr( new _A( 3 ) );
-    CountedPtrOrPtr<_A> cptr2( new _A( 12 ) );
-    ++nb; nbok += _A::nb == 2 ? 1 : 0;
+    CountedConstPtrOrConstPtr<DummyA> cptr( new DummyA( 3 ) );
+    CountedPtrOrPtr<DummyA> cptr2( new DummyA( 12 ) );
+    ++nb; nbok += DummyA::nb == 2 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 2" << std::endl;
     ++nb; nbok += cptr.get() != cptr2.get() ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.get() != cptr2.get()" << std::endl;
     cptr = cptr2;
-    ++nb; nbok += _A::nb == 1 ? 1 : 0;
+    ++nb; nbok += DummyA::nb == 1 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 1" << std::endl;
     ++nb; nbok += cptr.get()->a == 12 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr.get()->a == 12" << std::endl;
@@ -258,7 +258,7 @@ bool testCountedConstPtrOrConstPtrMemory()
     ++nb; nbok += cptr2.count() == 2 ? 1 : 0;
     trace.info() << "(" << nbok << "/" << nb << ") " << "cptr2.count() == 2" << std::endl;
   }
-  ++nb; nbok += _A::nb == 0 ? 1 : 0;
+  ++nb; nbok += DummyA::nb == 0 ? 1 : 0;
   trace.info() << "(" << nbok << "/" << nb << ") " << "A::nb == 0" << std::endl;
   trace.endBlock();
 

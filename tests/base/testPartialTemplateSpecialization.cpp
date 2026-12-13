@@ -40,17 +40,17 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 template< typename TC, typename TD >
-class _A
+class DummyA
 {
 public:
-	typedef TC _C;
+	typedef TC DummyC;
 
-  _A( const _C& c );
+  DummyA( const DummyC& c );
 };
 
 template< typename TC, typename TD >
 inline
-_A< TC, TD >::_A( const _C& c )
+DummyA< TC, TD >::DummyA( const DummyC& c )
 {
   boost::ignore_unused_variable_warning( c );
   std::cout << "Generic" << std::endl;
@@ -59,18 +59,18 @@ _A< TC, TD >::_A( const _C& c )
 
 
 template< typename TC > //int specialization
-class _B : public _A< TC, int >
+class DummyB : public DummyA< TC, int >
 {
 public:
-    typedef _A< TC, int > Super;
-	typedef typename Super::_C _C; //Compile en rajoutant cette ligne (et en changeant les appels à Super::C par C)
+    typedef DummyA< TC, int > Super;
+	typedef typename Super::DummyC DummyC; //Compile en rajoutant cette ligne (et en changeant les appels à Super::C par C)
 
-	_B( const _C& c );
+	DummyB( const DummyC& c );
 };
 
 template <typename TC>
 inline
-_B<TC>::_B( const _C& c) : Super(c)
+DummyB<TC>::DummyB( const DummyC& c) : Super(c)
 {
   std::cout << "Specialized" << std::endl;
 }
@@ -79,7 +79,7 @@ _B<TC>::_B( const _C& c) : Super(c)
 
 int main( int /*argc*/, char** /*argv*/ )
 {
-  _B<int> a(1);
+  DummyB<int> a(1);
 
   return 0;
 }
