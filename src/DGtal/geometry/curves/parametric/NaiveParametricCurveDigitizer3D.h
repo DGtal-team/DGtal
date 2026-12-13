@@ -253,7 +253,7 @@ private:
     void updateMetaData ( const Point & p, const RealPoint & pc, DataInfo & weights, long double t );
 
     /**
-     * Final clean up at the ends of the curve`
+     * Final clean up at the ends of the curve.
      */
     void cleanCurve ( );
 

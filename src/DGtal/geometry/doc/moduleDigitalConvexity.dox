@@ -483,8 +483,8 @@ disconnected.
 
 There exists multiple equivalent characterizations of full
 convexity. Some of them induce algorithms for checking if a digital
-set is indeed fully convex, but the question ``which is the fastest
-way'' remains. We recap here the different characterizations for \f$ X
+set is indeed fully convex, but the question **which is the fastest
+way** remains. We recap here the different characterizations for \f$ X
 \subset \mathbb{Z}^d \f$ being full convex, which lead to an arbitrary
 dimensional algorithm for checking if a given range of \a n points \a
 X is indeed fully convex:
