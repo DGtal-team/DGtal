@@ -10,6 +10,7 @@
   - Fix documentation warning (Jacques-Olivier Lachaud, [#1865](https://github.com/DGtal-team/DGtal/pull/1865))
 
 - *Build*
+  - (DEV) Add missing typename. (Sébastien Loriot,  [#1858](https://github.com/DGtal-team/DGtal/pull/1868))
   - (DEV) Fix small windows compilation issue. (Bertrand Kerautret,  [#1858](https://github.com/DGtal-team/DGtal/pull/1858))
   - (DEV) Fix docker compilation issue. (Bertrand Kerautret,  [#1861](https://github.com/DGtal-team/DGtal/pull/1861))
   - (DEV) Add an option to use local boost version instead of fetching it with CPM. (Bertrand Kerautret,  [#1860](https://github.com/DGtal-team/DGtal/pull/1860))
