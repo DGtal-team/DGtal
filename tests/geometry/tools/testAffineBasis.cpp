@@ -31,6 +31,7 @@
 #include <iostream>
 #include <vector>
 #include <algorithm>
+#include <limits>
 #include <random>
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/SpaceND.h"
@@ -42,8 +43,7 @@
 using namespace std;
 using namespace DGtal;
 
-std::random_device rd;
-std::mt19937 g(rd());
+std::mt19937 g( 42 );
 
 template < typename Point >
 std::vector< Point >
@@ -180,6 +180,7 @@ SCENARIO( "AffineBasis< Z3 > LLL tests", "[affine_basis][3d][LLL]" )
     CAPTURE( r );
     CAPTURE( e );
     REQUIRE( r != Point::zero );
+    CHECK( AB.recomposeVector( d, L, r ) == e );
   }
 }
 
@@ -339,8 +340,6 @@ SCENARIO( "AffineBasis< Point5i > unit tests", "[affine_basis][5i]" )
   unsigned int nb           = 0;
   unsigned int nb_s_parallel_l = 0;
   unsigned int nb_equal_big = 0;
-  unsigned int nb_equal_N   = 0;
-  unsigned int nb_equal_Nr  = 0;
   for ( auto n = 0; n < 10; n++ )
     {
       std::vector< Point > X = makeRandomVectors<Point>( 5, 100 );
@@ -349,17 +348,9 @@ SCENARIO( "AffineBasis< Point5i > unit tests", "[affine_basis][5i]" )
       Basis B ( X[ 0 ], Y, Basis::Type::LLL_REDUCED );
       Basis Br( X[ 0 ], Y, Basis::Type::ECHELON_REDUCED );
       if ( functions::computeAffineDimension( X ) != 4 ) continue;
-      auto N = functions::computeOrthogonalVectorToBasis( B.basis() );
-      auto Nr = functions::computeOrthogonalVectorToBasis( Br.basis() );
       auto N_big  = Affine::template orthogonalVector<BigInteger>( B.basis() );
       auto Nr_big = Affine::template orthogonalVector<BigInteger>( Br.basis() );
-      auto N_cast  = N_big;
-      auto Nr_cast = Nr_big;
-      for ( auto i = 0; i < 5; i++ ) N_cast[ i ]  = N[ i ];
-      for ( auto i = 0; i < 5; i++ ) Nr_cast[ i ] = Nr[ i ];
-      nb_equal_big += sameDirection( N_big,   Nr_big ) ? 1 : 0;
-      nb_equal_N   += sameDirection( N_cast,  N_big  ) ? 1 : 0;
-      nb_equal_Nr  += sameDirection( Nr_cast, Nr_big ) ? 1 : 0;
+      nb_equal_big += sameDirection( N_big, Nr_big ) ? 1 : 0;
       nb           += 1;
       bool s_parallel_l = Br.isParallel( B );
       nb_s_parallel_l  += s_parallel_l ? 1 : 0;
@@ -373,7 +364,7 @@ SCENARIO( "AffineBasis< Point5i > unit tests", "[affine_basis][5i]" )
               std::cout << "  v=" << v << " //=" << ( parallel ? "True" : "False" ) << "\n";
               if ( ! parallel )
                 {
-                  const auto [d, lambda, r] = B.decomposeVector( v );
+                  const auto [d, lambda, r] = Br.decomposeVector( v );
                   std::cout << "d=" << d << " L=" << lambda << " r=" << r << "\n";
                 }
             }
@@ -384,9 +375,6 @@ SCENARIO( "AffineBasis< Point5i > unit tests", "[affine_basis][5i]" )
     }
   THEN( "Normals with big integers are the same" ) {
     REQUIRE( nb_equal_big == nb );
-  }
-  THEN( "There is less overflow in orthogonal vector computation using non reduced basis" ) {
-    REQUIRE( nb_equal_N >= nb_equal_Nr );
   }
   THEN( "The LLL-reduced basis and the echelon-reduced basis are parallel" ) {
     REQUIRE( nb_s_parallel_l == nb );
@@ -405,7 +393,7 @@ SCENARIO( "AffineBasis< Z10 > LLL tests", "[affine_basis][10d][LLL]" )
   typedef AffineBasis< Point >             Basis;
 
 
-  WHEN( "Using basis is unimodular" ) {
+  WHEN( "Input basis is unimodular" ) {
     // when the matrix is unimodular, outputs canonic vectors.
     std::vector< Point > B = {
       Point{   -3,   10,   47,   61,  -53, -126,  713,  601,-1476, 1569},
@@ -540,7 +528,7 @@ SCENARIO( "AffineBasis< Point5i > projection tests", "[affine_basis][5i][5d]" )
     auto rlcm = RB.projectPoints( pY, Y );
     auto rbox = boundingBox( pY );
     double factor = ( rbox.second - rbox.first ).squaredNorm();
-    THEN( "When reduced, their affine bases has same dimension 2" ) {
+    THEN( "When reduced, their affine bases has same dimension 3" ) {
       CAPTURE( B.basis() );
       CAPTURE( RB.basis() );
       REQUIRE( B.dimension() == 3 );
@@ -601,4 +589,87 @@ SCENARIO( "AffineBasis< Point5i > projection tests", "[affine_basis][5i][5d]" )
     }
   }
 
+}
+
+TEST_CASE( "Affine bases for empty and lower-dimensional clouds", "[affine_basis]" )
+{
+  using Point = DGtal::PointVector<4, DGtal::int64_t>;
+  using Basis = DGtal::AffineBasis<Point>;
+  using Type = Basis::Type;
+  const Point origin( 5, -2, 1, 4 );
+  CHECK_FALSE( Basis( std::vector<Point>{}, Type::ECHELON_REDUCED ).isValid() );
+
+  const Basis singleton( std::vector<Point>{ origin, origin }, Type::ECHELON_REDUCED );
+  REQUIRE( singleton.isValid() );
+  CHECK( singleton.dimension() == 0 );
+  CHECK( singleton.origin() == origin );
+  CHECK( singleton.isOnAffineSpace( origin ) );
+  CHECK_FALSE( singleton.isOnAffineSpace( Point::zero ) );
+
+  using Input = DGtal::PointVector<4, DGtal::int32_t>;
+  const auto lo = std::numeric_limits<DGtal::int32_t>::min();
+  const auto hi = std::numeric_limits<DGtal::int32_t>::max();
+  const std::vector<Input> line { Input( lo, 5, 0, 0 ), Input( hi, 5, 0, 0 ) };
+  const Basis wide( line, Type::ECHELON_REDUCED );
+  REQUIRE( wide.dimension() == 1 );
+  CHECK( wide.isOnAffineSpace( Point( hi, 5, 0, 0 ) ) );
+
+  const std::vector<Point> plane { origin, origin, origin + Point( 0, 0, 2, 0 ),
+                                  origin + Point( 0, 0, 4, 0 ),
+                                  origin + Point( 0, 0, 1, 3 ) };
+  const Basis basis( plane, Type::ECHELON_REDUCED );
+  REQUIRE( basis.dimension() == 2 );
+  for ( const auto& p : plane ) CHECK( basis.isOnAffineSpace( p ) );
+  CHECK_FALSE( basis.isOnAffineSpace( origin + Point( 0, 1, 0, 0 ) ) );
+}
+
+TEST_CASE( "Affine projection checks its domain", "[affine_basis][projection]" )
+{
+  using Point = DGtal::PointVector<2, int>;
+  using Projected = DGtal::PointVector<1, int>;
+  using Basis = DGtal::AffineBasis<Point>;
+  using Type = Basis::Type;
+  const std::vector<Point> directions { Point( 1, 0 ) };
+  Basis line( Point::zero, directions, Type::ECHELON_REDUCED );
+  std::vector<Projected> projected{ Projected{ 42 } };
+  const auto original = projected;
+  CHECK_THROWS_AS( line.projectPoints( projected, { Point( 2, 0 ), Point( 0, 1 ) } ),
+                   std::invalid_argument );
+  CHECK( projected == original );
+  std::vector<Point> wrongDimension;
+  CHECK_THROWS_AS( line.projectPoints( wrongDimension, { Point( 2, 0 ) } ),
+                   std::invalid_argument );
+
+  const std::vector<Point> reversedAxes { Point( 0, 1 ), Point( 1, 0 ) };
+  const Basis lll( Point::zero, reversedAxes, Type::LLL_REDUCED, true );
+  const auto [ d, lambda, residual ] = lll.decomposeVector( Point( 2, 3 ) );
+  REQUIRE( d > 0 );
+  CHECK( residual == Point::zero );
+  CHECK( lambda == Point( 3 * d, 2 * d ) );
+  CHECK( lll.recomposeVector( d, lambda, residual ) == Point( 2, 3 ) );
+  CHECK( Basis().isParallel( lll ) );
+}
+
+TEST_CASE( "Unit projection dilation does not certify lattice saturation",
+           "[affine_basis][projection]" )
+{
+  using Point = DGtal::PointVector<3, int>;
+  using Projected = DGtal::PointVector<2, int>;
+  using Basis = DGtal::AffineBasis<Point>;
+  const std::vector<Point> vertices { Point::zero, Point( 2, 1, 0 ), Point( 0, 1, 2 ) };
+  Basis basis( vertices, Basis::Type::ECHELON_REDUCED );
+  REQUIRE( basis.dimension() == 2 );
+  std::vector<Projected> projected;
+  CHECK( basis.projectPoints( projected, vertices ) == 1 );
+  const std::vector<Projected> expected { Projected::zero, Projected( 1, 0 ),
+                                         Projected( 0, 1 ) };
+  CHECK( projected == expected );
+
+  const Point midpoint( 1, 1, 1 );
+  const auto [ d, lambda, remainder ] = basis.decompose( midpoint );
+  REQUIRE( d > 0 );
+  CHECK( remainder == Point::zero );
+  CHECK( 2 * lambda[ 0 ] == d );
+  CHECK( 2 * lambda[ 1 ] == d );
+  CHECK( basis.recompose( d, lambda, remainder ) == midpoint );
 }

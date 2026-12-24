@@ -45,7 +45,7 @@
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/CInteger.h"
 #include "DGtal/kernel/CSpace.h"
-#include "DGtal/geometry/volumes/ConvexityHelper.h"
+#include "DGtal/geometry/volumes/LatticeHullCount.h"
 //////////////////////////////////////////////////////////////////////////////
 
 namespace DGtal
@@ -99,26 +99,7 @@ namespace DGtal
       static
       bool is0Convex( const std::vector< Point >& X, bool safe )
       {
-	if ( X.empty() ) return true;
-	// Build polytope according to internal integer type.
-	if ( safe )
-	  {
-	    typedef typename DGtal::detail::ConvexityHelperInternalInteger< Integer, true >::Type
-	      InternalInteger;
-	    const auto P = ConvexityHelper< dim, Integer, InternalInteger >::
-	      computeLatticePolytope( X, false, false );
-	    const std::size_t number_lattice_points_in_P = P.count();
-	    return number_lattice_points_in_P == X.size();
-	  }
-	else
-	  {
-	    typedef typename DGtal::detail::ConvexityHelperInternalInteger< Integer, false >::Type
-	      InternalInteger;
-	    const auto P = ConvexityHelper< dim, Integer, InternalInteger >::
-	      computeLatticePolytope( X, false, false );
-	    const std::size_t number_lattice_points_in_P = P.count();
-	    return number_lattice_points_in_P == X.size();
-	  }
+        return DGtal::detail::LatticeHullCount::isConvex(X,X.size(),safe);
       }
 
       /// @param X any range of lattice points (without duplicates)
@@ -154,26 +135,7 @@ namespace DGtal
       static
       double convexityMeasure( const std::vector< Point >& X, bool safe )
       {
-	if ( X.empty() ) return 1.0;
-	// Build polytope according to internal integer type.
-	if ( safe )
-	  {
-	    typedef typename DGtal::detail::ConvexityHelperInternalInteger< Integer, true >::Type
-	      InternalInteger;
-	    const auto P = ConvexityHelper< dim, Integer, InternalInteger >::
-	      computeLatticePolytope( X, false, false );
-	    const std::size_t number_lattice_points_in_P = P.count();
-	    return double( X.size() ) / double( number_lattice_points_in_P );
-	  }
-	else
-	  {
-	    typedef typename DGtal::detail::ConvexityHelperInternalInteger< Integer, false >::Type
-	      InternalInteger;
-	    const auto P = ConvexityHelper< dim, Integer, InternalInteger >::
-	      computeLatticePolytope( X, false, false );
-	    const std::size_t number_lattice_points_in_P = P.count();
-	    return double( X.size() ) / double( number_lattice_points_in_P );
-	  }
+        return DGtal::detail::LatticeHullCount::measure(X,safe);
       }
 
       /// @param X any range of lattice points (without duplicates)
@@ -255,7 +217,7 @@ namespace DGtal
       using Point       = PointVector< 1, Integer >;
 
       /// Default constructor. Nothing to do.
-      RecursivePConvexity( Dimension /* unused parameter in 1D specialization */ )
+      RecursivePConvexity( Dimension /* unused parameter in 1D specialization */ = 1 )
       {}
 
       /// @param X any range of lattice points (without duplicates)
@@ -269,13 +231,9 @@ namespace DGtal
       ///
       /// @note Unused second parameter.
       static
-      bool is0Convex( std::vector< Point > X, bool safe )
+      bool is0Convex( const std::vector< Point >& X, bool safe )
       {
-	(void) safe;
-	std::sort( X.begin(), X.end() );
-	return X.empty()
-	  || ( ( Integer(X.back()[ 0 ]) - Integer(X.front()[ 0 ]) + Integer(1) )
-	       == Integer( X.size() ) );
+        return DGtal::detail::LatticeHullCount::isConvex(X,X.size(),safe);
       }
 
       /// @param X any range of lattice points (without duplicates)
@@ -304,13 +262,9 @@ namespace DGtal
       /// @return a measure that has value 1.0 when X is digitally convex, and
       /// less otherwise.
       static
-      double convexityMeasure( std::vector< Point > X, bool safe )
+      double convexityMeasure( const std::vector< Point >& X, bool safe )
       {
-	(void) safe; //< not used in dimension 1.
-	if ( X.empty() ) return 1.0;
-	std::sort( X.begin(), X.end() );
-	Integer nb =  Integer(X.back()[ 0 ]) - Integer(X.front()[ 0 ]) + Integer(1);
-	return double( X.size() ) / double( nb );
+        return DGtal::detail::LatticeHullCount::measure(X,safe);
       }
 
       /// @param X any range of lattice points (without duplicates)
@@ -385,6 +339,11 @@ namespace DGtal
 
     // ----------------------- Convexity services --------------------------------------
   public:
+    /// At every recursion level the test uses the affine rank of that
+    /// projection. Ranks one and two use exact lattice length and Pick's
+    /// theorem. Higher ranks count in the saturated lattice, stopping
+    /// after one extra point for Boolean tests. Coordinate projections
+    /// for P-convexity still use the original axes.
     /// @name Convexity services
     /// @{
 

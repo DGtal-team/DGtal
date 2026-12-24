@@ -28,8 +28,11 @@
 
 
 //////////////////////////////////////////////////////////////////////////////
+#include <array>
+#include <cstdint>
+#include "DGtal/geometry/volumes/TriangleCellStar.h"
 #include <cstdlib>
-#include "DGtal/geometry/volumes/ConvexityHelper.h"
+#include "DGtal/geometry/volumes/LatticeHullCount.h"
 //////////////////////////////////////////////////////////////////////////////
 
 //-----------------------------------------------------------------------------
@@ -308,6 +311,28 @@ makePolytope( const PointRange& X, bool make_minkowski_summable ) const
 
 //-----------------------------------------------------------------------------
 template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::LatticePolytope
+DGtal::DigitalConvexity<TKSpace>::
+makePolytope( const LatticeSet& X, bool make_minkowski_summable ) const
+{
+  if ( mySafe )
+    {
+      typedef typename detail::ConvexityHelperInternalInteger< Integer, true >::Type
+        InternalInteger;
+      return ConvexityHelper< dimension, Integer, InternalInteger >::
+        computeLatticePolytope( X, make_minkowski_summable );
+    }
+  else
+    {
+      typedef typename detail::ConvexityHelperInternalInteger< Integer, false >::Type
+        InternalInteger;
+      return ConvexityHelper< dimension, Integer, InternalInteger >::
+        computeLatticePolytope( X, make_minkowski_summable );
+    }
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
 typename DGtal::DigitalConvexity<TKSpace>::PointRange
 DGtal::DigitalConvexity<TKSpace>::
 U( Dimension i, const PointRange& X ) const
@@ -328,9 +353,27 @@ bool
 DGtal::DigitalConvexity<TKSpace>::
 is0Convex( const PointRange& X ) const
 {
+  return detail::LatticeHullCount::isConvex(X,X.size(),mySafe);
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+bool
+DGtal::DigitalConvexity<TKSpace>::
+is0Convex( const LatticeSet& X ) const
+{
   if ( X.empty() ) return true;
-  const auto P = makePolytope( X );
-  return P.count() == (DGtal::BoundedLatticePolytope<DGtal::SpaceND<3>>::Integer)X.size();
+  // Keep the original cardinality, including interiors and gaps in rows.
+  // In 2D the packed scan already returns the ordered extreme cycle.
+  if constexpr ( dimension == 2 )
+    return detail::LatticeHullCount::cycleCount( ExtrCvxH(X) ) == X.size();
+  else if constexpr ( dimension == 3 )
+    {
+      using Slices = detail::LatticeConvexHullBySlices<Point>;
+      const auto candidates = Slices::spatialExtrema(X.extremaAlongAxis(),X.axis());
+      return detail::LatticeHullCount::isConvex(candidates,X.size(),mySafe);
+    }
+  else return detail::LatticeHullCount::isConvex(X.extremaAlongAxis(),X.size(),mySafe);
 }
 
 //-----------------------------------------------------------------------------
@@ -378,9 +421,22 @@ isFullyConvexFast( const PointRange& Z  ) const
 {
   if ( Z.size() <= 1 ) return true;
   LatticeSet C_Z( Z.cbegin(), Z.cend(), 0 );
-  const auto nb_cells = C_Z.starOfPoints().size();
-  const auto s = sizeStarCvxH( Z );
-  return s == (Integer)nb_cells;
+  return isFullyConvexFast( C_Z );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+bool
+DGtal::DigitalConvexity<TKSpace>::
+isFullyConvexFast( const LatticeSet& X ) const
+{
+  if ( X.empty() ) return true;
+  const auto nb_cells = X.starOfPoints().size();
+  const auto hullCells = sizeStarCvxH( X );
+  if constexpr ( std::is_integral_v<decltype(hullCells)> )
+    return std::cmp_equal( hullCells, nb_cells );
+  else
+    return hullCells == nb_cells;
 }
 
 //-----------------------------------------------------------------------------
@@ -394,15 +450,60 @@ ExtrCvxH( const PointRange& X ) const
       typedef typename detail::ConvexityHelperInternalInteger< Integer, true >::Type
         InternalInteger;
       return ConvexityHelper< dimension, Integer, InternalInteger >::
-        computeLatticePolytopeVertices( X, false, false );
+        computeConvexHullVertices( X, false );
     }
   else
     {
       typedef typename detail::ConvexityHelperInternalInteger< Integer, false >::Type
         InternalInteger;
       return ConvexityHelper< dimension, Integer, InternalInteger >::
-        computeLatticePolytopeVertices( X, false, false );
+        computeConvexHullVertices( X, false );
     }
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::PointRange
+DGtal::DigitalConvexity<TKSpace>::
+ExtrCvxH( const LatticeSet& X ) const
+{
+  if ( mySafe )
+    {
+      typedef typename detail::ConvexityHelperInternalInteger< Integer, true >::Type
+        InternalInteger;
+      return ConvexityHelper< dimension, Integer, InternalInteger >::
+        computeConvexHullVertices( X );
+    }
+  else
+    {
+      typedef typename detail::ConvexityHelperInternalInteger< Integer, false >::Type
+        InternalInteger;
+      return ConvexityHelper< dimension, Integer, InternalInteger >::
+        computeConvexHullVertices( X );
+    }
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::PointRange
+DGtal::DigitalConvexity<TKSpace>::
+sortedRowExtrema( const LatticeSet& X )
+{
+  auto extrema = X.extremaAlongAxis();
+  // Packed rows may use a different lexicographic order from Point::operator<.
+  std::sort( extrema.begin(), extrema.end() );
+  return extrema;
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::LatticeSet
+DGtal::DigitalConvexity<TKSpace>::
+StarCvxH( const LatticeSet& X, Dimension axis ) const
+{
+  if ( X.empty() ) return LatticeSet( axis < dimension ? axis : X.axis() );
+  // Adding the unit cube to the convex hull depends only on the hull.
+  return StarCvxH( sortedRowExtrema( X ), axis );
 }
 
 //-----------------------------------------------------------------------------
@@ -426,50 +527,66 @@ StarCvxH( const PointRange& X, Dimension axis ) const
   return LatticeSet( cellP, a );
 }
 
+namespace DGtal::detail
+{
+template<unsigned N, bool Cover, typename Space, bool OpenHull=false, bool Test=false>
+auto hullCells(const typename Space::Point& a, const typename Space::Point& b,
+               const typename Space::Point& c, Dimension axis, bool safe,
+               const LatticeSetByIntervals<Space>* target=nullptr, bool assumeOpen=false)
+{
+  using Integer = typename Space::Point::Coordinate;
+  auto run = [&]<typename Wide>() {
+    return TriangleCellStar<Space,Wide>::template compute<N,Cover,OpenHull,Test>
+      (a,b,c,axis,target,assumeOpen);
+  };
+  if constexpr (std::is_integral_v<Integer> && std::is_signed_v<Integer>)
+    if (!safe)
+      {
+        // With M=1+max |coordinate|, minors are bounded by 8 M^2.
+        // The doubled support, offsets and rounding fit within 128 M^3.
+        // Compare directly to avoid taking abs of the most negative value.
+        auto fits = [&](std::int64_t limit) {
+          for (const auto* p : {&a,&b,&c})
+            for (const auto x : *p)
+              if (x < -limit || x > limit) return false;
+          return true;
+        };
+        if (fits((std::int64_t(1)<<18)-1))
+          return run.template operator()<std::int64_t>();
+#if defined(__SIZEOF_INT128__)
+        if (fits((std::int64_t(1)<<39)-1))
+          return run.template operator()<__int128_t>();
+#endif
+      }
+  return run.template operator()<BigInteger>();
+}
+
+}
 //-----------------------------------------------------------------------------
 template <typename TKSpace>
-typename  DGtal::DigitalConvexity<TKSpace>::LatticeSet
+typename DGtal::DigitalConvexity<TKSpace>::LatticeSet
 DGtal::DigitalConvexity<TKSpace>::
-StarCvxH( const Point& a, const Point& b, const Point& c,
-	  Dimension axis ) const
+StarCvxH( const Point& a, Dimension axis ) const
 {
-  LatticeSet LS;
-  if ( mySafe )
-    {
-      using InternalInteger
-	= typename detail::ConvexityHelperInternalInteger< Integer, true >::Type;
-      using Helper = ConvexityHelper< dimension, Integer, InternalInteger >;
-      using UnitSegment = typename Helper::LatticePolytope::UnitSegment;
-      auto P = Helper::compute3DTriangle( a, b, c, true );
-      if ( ! P.isValid() ) return LS;
-      P += UnitSegment( 0 );
-      P += UnitSegment( 1 );
-      P += UnitSegment( 2 );
-      // Extracts lattice points within polytope
-      // they correspond 1-1 to the d-cells intersected by Cvxh( Z )
-      Counter C( P );
-      if ( axis >= dimension ) axis = C.longestAxis();
-      const auto  cellP = C.getLatticeCells( axis );
-      return LatticeSet( cellP, axis );
-    }
-  else
-    {
-      using InternalInteger
-	= typename detail::ConvexityHelperInternalInteger< Integer, false >::Type;
-      using Helper = ConvexityHelper< dimension, Integer, InternalInteger >;
-      using UnitSegment = typename Helper::LatticePolytope::UnitSegment;
-      auto P = Helper::compute3DTriangle( a, b, c, true );
-      if ( ! P.isValid() ) return LS;
-      P += UnitSegment( 0 );
-      P += UnitSegment( 1 );
-      P += UnitSegment( 2 );
-      // Extracts lattice points within polytope
-      // they correspond 1-1 to the d-cells intersected by Cvxh( Z )
-      Counter C( P );
-      if ( axis >= dimension ) axis = C.longestAxis();
-      const auto  cellP = C.getLatticeCells( axis );
-      return LatticeSet( cellP, axis );
-    }
+  return detail::hullCells<1,false,Space>(a,a,a,axis,mySafe);
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::LatticeSet
+DGtal::DigitalConvexity<TKSpace>::
+StarCvxH( const Point& a, const Point& b, Dimension axis ) const
+{
+  return detail::hullCells<2,false,Space>(a,b,a,axis,mySafe);
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::LatticeSet
+DGtal::DigitalConvexity<TKSpace>::
+StarCvxH( const Point& a, const Point& b, const Point& c, Dimension axis ) const
+{
+  return detail::hullCells<3,false,Space>(a,b,c,axis,mySafe);
 }
 
 //-----------------------------------------------------------------------------
@@ -479,43 +596,16 @@ DGtal::DigitalConvexity<TKSpace>::
 StarOpenTriangle( const Point& a, const Point& b, const Point& c,
 		  Dimension axis ) const
 {
-  LatticeSet LS;
-  if ( mySafe )
-    {
-      using InternalInteger
-	= typename detail::ConvexityHelperInternalInteger< Integer, true >::Type;
-      using Helper = ConvexityHelper< dimension, Integer, InternalInteger >;
-      using UnitSegment = typename Helper::LatticePolytope::UnitSegment;
-      auto P = Helper::compute3DOpenTriangle( a, b, c, true );
-      if ( ! P.isValid() ) return LS;
-      P += UnitSegment( 0 );
-      P += UnitSegment( 1 );
-      P += UnitSegment( 2 );
-      // Extracts lattice points within polytope
-      // they correspond 1-1 to the d-cells intersected by Cvxh( Z )
-      Counter C( P );
-      if ( axis >= dimension ) axis = C.longestAxis();
-      const auto  cellP = C.getLatticeCells( axis );
-      return LatticeSet( cellP, axis );
-    }
-  else
-    {
-      using InternalInteger
-	= typename detail::ConvexityHelperInternalInteger< Integer, false >::Type;
-      using Helper = ConvexityHelper< dimension, Integer, InternalInteger >;
-      using UnitSegment = typename Helper::LatticePolytope::UnitSegment;
-      auto P = Helper::compute3DOpenTriangle( a, b, c, true );
-      if ( ! P.isValid() ) return LS;
-      P += UnitSegment( 0 );
-      P += UnitSegment( 1 );
-      P += UnitSegment( 2 );
-      // Extracts lattice points within polytope
-      // they correspond 1-1 to the d-cells intersected by Cvxh( Z )
-      Counter C( P );
-      if ( axis >= dimension ) axis = C.longestAxis();
-      const auto  cellP = C.getLatticeCells( axis );
-      return LatticeSet( cellP, axis );
-    }
+  return detail::hullCells<3,false,Space,true>(a,b,c,axis,mySafe);
+}
+
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::LatticeSet
+DGtal::DigitalConvexity<TKSpace>::
+CoverOpenTriangle( const Point& a, const Point& b, const Point& c,
+                   Dimension axis ) const
+{
+  return detail::hullCells<3,true,Space,true>(a,b,c,axis,mySafe);
 }
 
 //-----------------------------------------------------------------------------
@@ -592,58 +682,30 @@ CoverPolytope( const TPolytope& P, Dimension axis ) const
 
 //-----------------------------------------------------------------------------
 template <typename TKSpace>
-typename  DGtal::DigitalConvexity<TKSpace>::LatticeSet
+typename DGtal::DigitalConvexity<TKSpace>::LatticeSet
 DGtal::DigitalConvexity<TKSpace>::
-CoverCvxH( const Point& a, const Point& b, const Point& c,
-	  Dimension axis ) const
+CoverCvxH( const Point& a, Dimension axis ) const
 {
-  LatticeSet LS;
-  if ( mySafe )
-    {
-      using InternalInteger
-	= typename detail::ConvexityHelperInternalInteger< Integer, true >::Type;
-      using Helper = ConvexityHelper< dimension, Integer, InternalInteger >;
-      // using StrictUnitSegment = typename Helper::LatticePolytope::StrictUnitSegment;
-      auto P = Helper::compute3DTriangle( a, b, c, true );
-      return CoverPolytope( P, axis );
-    }
-  else
-    {
-      using InternalInteger
-	= typename detail::ConvexityHelperInternalInteger< Integer, false >::Type;
-      using Helper = ConvexityHelper< dimension, Integer, InternalInteger >;
-      // using StrictUnitSegment = typename Helper::LatticePolytope::StrictUnitSegment;
-      auto P = Helper::compute3DTriangle( a, b, c, true );
-      return CoverPolytope( P, axis );
-    }
+  return detail::hullCells<1,true,Space>(a,a,a,axis,mySafe);
 }
 
 //-----------------------------------------------------------------------------
 template <typename TKSpace>
-typename  DGtal::DigitalConvexity<TKSpace>::LatticeSet
+typename DGtal::DigitalConvexity<TKSpace>::LatticeSet
 DGtal::DigitalConvexity<TKSpace>::
-CoverCvxH( const Point& a, const Point& b,
-	  Dimension axis ) const
+CoverCvxH( const Point& a, const Point& b, Dimension axis ) const
 {
-  LatticeSet LS;
-  if ( mySafe )
-    {
-      using InternalInteger
-	= typename detail::ConvexityHelperInternalInteger< Integer, true >::Type;
-      using Helper = ConvexityHelper< dimension, Integer, InternalInteger >;
-      auto P = Helper::computeSegment( a, b );
-      return CoverPolytope( P, axis );
-    }
-  else
-    {
-      using InternalInteger
-	= typename detail::ConvexityHelperInternalInteger< Integer, false >::Type;
-      using Helper = ConvexityHelper< dimension, Integer, InternalInteger >;
-      auto P = Helper::computeSegment( a, b );
-      return CoverPolytope( P, axis );
-    }
+  return detail::hullCells<2,true,Space>(a,b,a,axis,mySafe);
 }
 
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::LatticeSet
+DGtal::DigitalConvexity<TKSpace>::
+CoverCvxH( const Point& a, const Point& b, const Point& c, Dimension axis ) const
+{
+  return detail::hullCells<3,true,Space>(a,b,c,axis,mySafe);
+}
 
 //-----------------------------------------------------------------------------
 template <typename TKSpace>
@@ -692,6 +754,16 @@ sizeStarCvxH( const PointRange& X ) const
       nb += I.second - I.first + 1;
     }
   return nb;
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::Integer
+DGtal::DigitalConvexity<TKSpace>::
+sizeStarCvxH( const LatticeSet& X ) const
+{
+  if ( X.empty() ) return 0;
+  return sizeStarCvxH( sortedRowExtrema( X ) );
 }
 
 //-----------------------------------------------------------------------------
@@ -907,9 +979,8 @@ typename DGtal::DigitalConvexity<TKSpace>::PointRange
 DGtal::DigitalConvexity<TKSpace>::
 FC_LatticeSet( const PointRange& Z ) const
 {
-  const auto StarCvxZ     = StarCvxH( Z );
-  const auto SkelStarCvxZ = StarCvxZ.skeletonOfCells().toPointRange();
-  return Extr( SkelStarCvxZ );
+  if ( Z.empty() ) return {};
+  return ExtrSkel( StarCvxH( Z ) );
 }
 
 //-----------------------------------------------------------------------------
@@ -930,6 +1001,22 @@ FC( const PointRange& Z, EnvelopeAlgorithm algo ) const
 template <typename TKSpace>
 typename DGtal::DigitalConvexity<TKSpace>::PointRange
 DGtal::DigitalConvexity<TKSpace>::
+FC( const LatticeSet& Z, EnvelopeAlgorithm algo ) const
+{
+  if ( Z.empty() ) return {};
+  if ( algo == EnvelopeAlgorithm::DIRECT )
+    return FC_direct( sortedRowExtrema( Z ) );
+  if ( algo == EnvelopeAlgorithm::LATTICE_SET )
+    return ExtrSkel( StarCvxH( Z ) );
+  auto points = Z.toPointRange();
+  std::sort( points.begin(), points.end() );
+  return points;
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::PointRange
+DGtal::DigitalConvexity<TKSpace>::
 envelope( const PointRange& Z, EnvelopeAlgorithm algo ) const
 {
   myDepthLastFCE = 0;
@@ -943,6 +1030,22 @@ envelope( const PointRange& Z, EnvelopeAlgorithm algo ) const
   trace.error() << "[DigitalConvexity::envelope] Should never pass here."
                 << std::endl;
   return Z; // to avoid warnings.
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+typename DGtal::DigitalConvexity<TKSpace>::PointRange
+DGtal::DigitalConvexity<TKSpace>::
+envelope( const LatticeSet& Z, EnvelopeAlgorithm algo ) const
+{
+  myDepthLastFCE = 0;
+  if ( Z.empty() ) return {};
+  auto next = FC( Z, algo );
+  // Stabilization is relative to the full input, not its hull generators.
+  if ( next.size() == Z.size() ) return next;
+  auto result = envelope( next, algo );
+  ++myDepthLastFCE;
+  return result;
 }
 
 //-----------------------------------------------------------------------------
@@ -1015,16 +1118,73 @@ bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullyConvex( const LatticePolytope& P ) const
 {
-  auto S = insidePoints( P );
-  if ( S.size() <= 1 ) return true;
-  for ( Dimension k = 1; k < KSpace::dimension; ++ k )
+  return isFullyConvexOnGrid( P );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+template <typename TPolytope>
+bool
+DGtal::DigitalConvexity<TKSpace>::
+isFullyConvexOnGrid( const TPolytope& P ) const
+{
+  if constexpr ( dimension <= 1 ) return true;
+  constexpr bool checkInclusion = std::is_same_v<TPolytope, RationalPolytope>;
+  const auto points = P.getLatticeSet();
+  if ( points.size() <= 1 ) return true;
+
+  // The packed star is computed in the ambient grid. Near the boundary,
+  // CellGeometry clips cofaces, and periodic axes may identify cofaces.
+  bool ambientStar = !myK.isAnyDimensionPeriodic();
+  const auto& box = P.getDomain();
+  for ( Dimension k = 0; k < dimension && ambientStar; ++k )
+    ambientStar = myK.lowerBound()[k] < box.lowerBound()[k]
+                  && box.upperBound()[k] < myK.upperBound()[k];
+  if ( !ambientStar )
     {
-      auto touched_cells     = makeCellCover( S.begin(), S.end(), k, k );
-      auto intersected_cells = makeCellCover( P, k, k );
-      if ( ( intersected_cells.nbCells() != touched_cells.nbCells() ) )
-        // JOL: number should be enough
-        // || ( ! intersected_cells.subset( touched_cells ) ) )
-        return false;
+      for ( Dimension k = 1; k < dimension; ++k )
+        {
+          const auto touched = makeCellCover( points.begin(), points.end(), k, k );
+          const auto intersected = makeCellCover( P, k, k );
+          if ( intersected.nbCells() != touched.nbCells() ) return false;
+          if constexpr ( checkInclusion )
+            if ( !intersected.subset( touched ) ) return false;
+        }
+      return true;
+    }
+
+  const auto star = points.starOfPoints();
+  const auto axis = star.axis();
+  std::array<std::size_t, dimension + 1> touchedCounts{};
+  const Integer zero = 0;
+  for ( const auto& [key, row] : star.data() )
+    {
+      Dimension transverseDimension = 0;
+      for ( Dimension k = 0; k < dimension; ++k )
+        if ( k != axis && key[k] % 2 != 0 ) ++transverseDimension;
+
+      for ( const auto& [lo, hi] : row.data() )
+        {
+          // Each pair contributes one even and one odd coordinate.
+          // An unpaired coordinate has the parity of the first endpoint.
+          const auto span = detail::polytopeSpan( lo, hi );
+          const Integer pairs = span / 2;
+          const bool evenFirst = lo % 2 == 0;
+          const bool equalCounts = span % 2 != 0;
+          detail::addPolytopeCount( touchedCounts[transverseDimension],
+                                    zero, pairs, equalCounts || evenFirst );
+          detail::addPolytopeCount( touchedCounts[transverseDimension + 1],
+                                    zero, pairs, equalCounts || !evenFirst );
+        }
+    }
+
+  for ( Dimension k = 1; k < dimension; ++k )
+    {
+      const auto intersected = makeCellCover( P, k, k );
+      if ( intersected.nbCells() != touchedCounts[k] ) return false;
+      if constexpr ( checkInclusion )
+        for ( const auto& cell : intersected.getKPoints( k ) )
+          if ( !star.contains( cell ) ) return false;
     }
   return true;
 }
@@ -1067,6 +1227,15 @@ isFullySubconvex( const LatticePolytope& P, const LatticeSet& StarX ) const
 template <typename TKSpace>
 bool
 DGtal::DigitalConvexity<TKSpace>::
+isFullySubconvex( const LatticeSet& Y, const LatticeSet& StarX ) const
+{
+  return StarX.includes( StarCvxH( Y, StarX.axis() ) );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+bool
+DGtal::DigitalConvexity<TKSpace>::
 isFullySubconvex( const PointRange& Y, const LatticeSet& StarX ) const
 {
   const auto SCY = StarCvxH( Y, StarX.axis() );
@@ -1078,65 +1247,28 @@ template <typename TKSpace>
 bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullySubconvex( const Point& a, const Point& b, const Point& c,
-		  const LatticeSet& StarX ) const
+		  const LatticeSet& StarX, bool assumeOpen ) const
 {
-  ASSERT( dimension == 3 );
-  const auto SCabc = StarCvxH( a, b, c, StarX.axis() );
-  return StarX.includes( SCabc );
+  if (assumeOpen) return detail::hullCells<3,true,Space,false,true>(a,b,c,StarX.axis(),mySafe,&StarX,assumeOpen);
+  return detail::hullCells<3,false,Space,false,true>(a,b,c,StarX.axis(),mySafe,&StarX,assumeOpen);
 }
 //-----------------------------------------------------------------------------
 template <typename TKSpace>
 bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullyCovered( const Point& a, const Point& b, const Point& c,
-		const LatticeSet& cells ) const
+		const LatticeSet& cells, bool assumeOpen ) const
 {
-  ASSERT( dimension == 3 );
-  const auto SCabc = CoverCvxH( a, b, c, cells.axis() );
-  return cells.includes( SCabc );
+  return detail::hullCells<3,true,Space,false,true>(a,b,c,cells.axis(),mySafe,&cells,assumeOpen);
 }
 //-----------------------------------------------------------------------------
 template <typename TKSpace>
 bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullyCovered( const Point& a, const Point& b,
-		const LatticeSet& cells ) const
+		const LatticeSet& cells, bool assumeOpen ) const
 {
-  ASSERT( dimension == 3 );
-  LatticeSet L_ab( cells.axis() );
-  const auto    V = b - a;
-  L_ab.insert( 2*a );
-  for ( Dimension k = 0; k < dimension; k++ )
-    {
-      const Integer n = ( V[ k ] >= 0 ) ? V[ k ] : -V[ k ];
-      const Integer d = ( V[ k ] >= 0 ) ? 1 : -1;
-      if ( n == 0 ) continue;
-      Point kc;
-      for ( Integer i = 1; i < n; i++ )
-        {
-          for ( Dimension j = 0; j < dimension; j++ )
-            {
-              if ( j == k ) kc[ k ] = 2 * ( a[ k ] + d * i );
-              else
-                {
-                  const auto v = V[ j ];
-                  const auto q = ( v * i ) / n;
-                  const auto r = ( v * i ) % n; // might be negative
-                  kc[ j ] = 2 * ( a[ j ] + q );
-                  if ( r < 0 )      kc[ j ] -= 1;
-                  else if ( r > 0 ) kc[ j ] += 1;
-                }
-            }
-          L_ab.insert( kc );
-        }
-    }
-  if ( a != b ) L_ab.insert( 2*b );
-  // LatticeSet Star_ab = L_ab.starOfCells();
-  return cells.includes( L_ab );
-
-  // ASSERT( dimension == 3 );
-  // const auto SCab = CoverCvxH( a, b, cells.axis() );
-  // return cells.includes( SCab );
+  return detail::hullCells<2,true,Space,false,true>(a,b,b,cells.axis(),mySafe,&cells,assumeOpen);
 }
 
 //-----------------------------------------------------------------------------
@@ -1144,11 +1276,10 @@ template <typename TKSpace>
 bool
 DGtal::DigitalConvexity<TKSpace>::
 isOpenTriangleFullySubconvex( const Point& a, const Point& b, const Point& c,
-			      const LatticeSet& StarX ) const
+			      const LatticeSet& StarX, bool assumeOpen ) const
 {
-  ASSERT( dimension == 3 );
-  const auto SCabc = StarOpenTriangle( a, b, c, StarX.axis() );
-  return StarX.includes( SCabc );
+  if (assumeOpen) return detail::hullCells<3,true,Space,true,true>(a,b,c,StarX.axis(),mySafe,&StarX,assumeOpen);
+  return detail::hullCells<3,false,Space,true,true>(a,b,c,StarX.axis(),mySafe,&StarX,assumeOpen);
 }
 
 //-----------------------------------------------------------------------------
@@ -1180,38 +1311,10 @@ template <typename TKSpace>
 bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullySubconvex( const Point& a, const Point& b,
-                  const LatticeSet& StarX ) const
+                  const LatticeSet& StarX, bool assumeOpen ) const
 {
-  LatticeSet L_ab( StarX.axis() );
-  const auto    V = b - a;
-  L_ab.insert( 2*a );
-  for ( Dimension k = 0; k < dimension; k++ )
-    {
-      const Integer n = ( V[ k ] >= 0 ) ? V[ k ] : -V[ k ];
-      const Integer d = ( V[ k ] >= 0 ) ? 1 : -1;
-      if ( n == 0 ) continue;
-      Point kc;
-      for ( Integer i = 1; i < n; i++ )
-        {
-          for ( Dimension j = 0; j < dimension; j++ )
-            {
-              if ( j == k ) kc[ k ] = 2 * ( a[ k ] + d * i );
-              else
-                {
-                  const auto v = V[ j ];
-                  const auto q = ( v * i ) / n;
-                  const auto r = ( v * i ) % n; // might be negative
-                  kc[ j ] = 2 * ( a[ j ] + q );
-                  if ( r < 0 )      kc[ j ] -= 1;
-                  else if ( r > 0 ) kc[ j ] += 1;
-                }
-            }
-          L_ab.insert( kc );
-        }
-    }
-  if ( a != b ) L_ab.insert( 2*b );
-  LatticeSet Star_ab = L_ab.starOfCells();
-  return StarX.includes( Star_ab );
+  if (assumeOpen) return detail::hullCells<2,true,Space,false,true>(a,b,b,StarX.axis(),mySafe,&StarX,assumeOpen);
+  return detail::hullCells<2,false,Space,false,true>(a,b,b,StarX.axis(),mySafe,&StarX,assumeOpen);
 }
 
 //-----------------------------------------------------------------------------
@@ -1235,18 +1338,7 @@ bool
 DGtal::DigitalConvexity<TKSpace>::
 isFullyConvex( const RationalPolytope& P ) const
 {
-  auto Q = P.denominator() * P;
-  auto S = insidePoints( Q );
-  if ( S.size() <= 1 ) return true;
-  for ( Dimension k = 1; k < KSpace::dimension; ++ k )
-    {
-      auto touched_cells     = makeCellCover( S.begin(), S.end(), k, k );
-      auto intersected_cells = makeCellCover( Q, k, k );
-      if ( ( intersected_cells.nbCells() != touched_cells.nbCells() )
-           || ( ! intersected_cells.subset( touched_cells ) ) )
-        return false;
-    }
-  return true;
+  return isFullyConvexOnGrid( P.denominator() * P );
 }
 
 //-----------------------------------------------------------------------------

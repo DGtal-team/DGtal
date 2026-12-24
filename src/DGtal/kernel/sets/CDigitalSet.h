@@ -128,7 +128,9 @@ namespace DGtal
 
  # Models
 
-- DigitalSetBySTLVector, DigitalSetBySTLSet, DigitalSetFromMap, DigitalSetFromAssociativeContainer
+- DigitalSetBySTLVector, DigitalSetBySTLSet, DigitalSetFromMap, DigitalSetByAssociativeContainer,
+  @ref digital_sets_by_intervals "DigitalSetByIntervals",
+  @ref digital_sets_by_unordered_block "DigitalSetByUnorderedBlock"
 
  # Notes
 

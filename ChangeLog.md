@@ -1,5 +1,17 @@
 # DGtal 2.2.1 (beta)
 
+## New features
+
+- *Kernel*
+  - Add domain-aware interval and block digital sets, with a guide to choosing lattice point storage by operation, density and memory use. (Jacques-Olivier Lachaud, [#1866](https://github.com/DGtal-team/DGtal/pull/1866))
+  - Add saturated affine lattice bases and unimodular row reduction for exact projection and lifting of integer points. (Jacques-Olivier Lachaud, [#1866](https://github.com/DGtal-team/DGtal/pull/1866))
+
+- *Geometry*
+  - Speed up 2D and 3D lattice convex hulls with automatic planar and slice-based algorithms. Improve QuickHull for non-simplicial facets and support incremental point batches. (Jacques-Olivier Lachaud, [#1866](https://github.com/DGtal-team/DGtal/pull/1866))
+  - Compute, count and export lower-dimensional lattice hulls in their affine span. Generalize open and closed segment and triangle constructors and deprecate the legacy triangle entry points. (Jacques-Olivier Lachaud, [#1866](https://github.com/DGtal-team/DGtal/pull/1866))
+  - Accelerate full subconvexity and coverage tests for lattice segments and triangles with direct cell inclusion queries and an optional shortcut for open targets. (Jacques-Olivier Lachaud, [#1866](https://github.com/DGtal-team/DGtal/pull/1866))
+
+
 ## BugFixes
 
 - *Project*

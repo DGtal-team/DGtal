@@ -40,11 +40,13 @@
 
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
+#include <cstddef>
 #include <iostream>
 #include <list>
 #include <vector>
 #include <string>
 #include "DGtal/base/Common.h"
+#include "DGtal/kernel/LatticeSetByIntervals.h"
 #include "DGtal/kernel/CSpace.h"
 #include "DGtal/kernel/domains/HyperRectDomain.h"
 #include "DGtal/arithmetic/IntegerComputer.h"
@@ -77,6 +79,8 @@ namespace DGtal
   public:
     typedef BoundedLatticePolytope<TSpace>  Self;
     typedef TSpace                          Space;
+    /// Lattice points stored as integer intervals on parallel lines.
+    using LatticeSet = LatticeSetByIntervals<Space>;
     typedef typename Space::Integer         Integer;
     typedef typename Space::Point           Point;
     typedef typename Space::Vector          Vector;
@@ -434,7 +438,8 @@ namespace DGtal
      * @param p any point inside the domain of this polytope.
      * @return 'true' if and only if \a p is inside this polytope.
      *
-     * @note Slightly faster than isInside.
+     * @note The domain is a closed bounding box. Membership still checks
+     * strict or tightened axial half-spaces.
      */
     bool isDomainPointInside( const Point& p ) const;
 
@@ -604,8 +609,9 @@ namespace DGtal
      *
      * @note Quite fast: obtained by line intersection, see
      * BoundedLatticePolytopeCounter
+     * @throws std::overflow_error if the count does not fit in std::size_t.
      */
-    Integer count() const;
+    std::size_t count() const;
 
     /**
      * Computes the number of integer points lying within the interior of the polytope.
@@ -617,8 +623,9 @@ namespace DGtal
      *
      * @note `count() <= countInterior() + countBoundary()` with
      * equality when the polytope is closed.
+     * @throws std::overflow_error if the count does not fit in std::size_t.
      */
-    Integer countInterior() const;
+    std::size_t countInterior() const;
 
     /**
      * Computes the number of integer points lying on the boundary of the polytope.
@@ -630,8 +637,10 @@ namespace DGtal
      *
      * @note `count() <= countInterior() + countBoundary()` with
      * equality when the polytope is closed.
+     * @note Accumulates the difference between closure and interior on each line.
+     * @throws std::overflow_error if the boundary count exceeds std::size_t.
      */
-    Integer countBoundary() const;
+    std::size_t countBoundary() const;
 
     /**
      * Computes the number of integer points within the polytope and
@@ -643,8 +652,9 @@ namespace DGtal
      *
      * @note Quite fast: obtained by line intersection, see
      * BoundedLatticePolytopeCounter
+     * @throws std::overflow_error if the count does not fit in std::size_t.
      */
-    Integer countWithin( Point low, Point hi ) const;
+    std::size_t countWithin( Point low, Point hi ) const;
 
     /**
      * Computes the number of integer points within the polytope up to
@@ -656,14 +666,14 @@ namespace DGtal
      * interior.
      *
      * @param[in] max the maximum number of points that are counted,
-     * the method exists when this number of reached.
+     * the method exits when this number is reached.
      *
-     * @return the number of integer points within the polytope up to .
+     * @return the smaller of the exact count and @a max.
      *
      * @note Quite fast: obtained by line intersection, see
      * BoundedLatticePolytopeCounter
      */
-    Integer countUpTo( Integer max ) const;
+    std::size_t countUpTo( std::size_t max ) const;
 
     /**
      * Computes the integer points within the polytope.
@@ -675,6 +685,17 @@ namespace DGtal
      * @note At output, pts.size() == this->count()
      */
     void getPoints( std::vector<Point>& pts ) const;
+
+    /// @return the lattice points satisfying all constraints, packed along
+    /// the longest axis of the integer bounding box.
+    /// @see getPoints
+    LatticeSet getLatticeSet() const;
+
+    /// @param axis the packing axis in `[0, dimension)`.
+    /// @return the lattice points satisfying all constraints, packed along
+    /// @a axis with one interval for each nonempty line.
+    /// @throws std::invalid_argument if @a axis is out of range.
+    LatticeSet getLatticeSet( Dimension axis ) const;
 
     /**
      * Computes the integer points within the polytope and converts
@@ -761,8 +782,9 @@ namespace DGtal
      * @return the number of integer points lying within the polytope.
      *
      * @note Quite slow: obtained by checking every point of the polytope domain.
+     * @throws std::overflow_error if the count does not fit in std::size_t.
      */
-    Integer countByScanning() const;
+    std::size_t countByScanning() const;
 
     /**
      * Computes the number of integer points lying within the interior of the polytope.
@@ -773,8 +795,9 @@ namespace DGtal
      *
      * @note `count() <= countInterior() + countBoundary()` with
      * equality when the polytope is closed.
+     * @throws std::overflow_error if the count does not fit in std::size_t.
      */
-    Integer countInteriorByScanning() const;
+    std::size_t countInteriorByScanning() const;
 
     /**
      * Computes the number of integer points lying on the boundary of the polytope.
@@ -785,8 +808,9 @@ namespace DGtal
      *
      * @note `count() <= countInterior() + countBoundary()` with
      * equality when the polytope is closed.
+     * @throws std::overflow_error if the count does not fit in std::size_t.
      */
-    Integer countBoundaryByScanning() const;
+    std::size_t countBoundaryByScanning() const;
 
     /**
      * Computes the number of integer points within the polytope and
@@ -797,8 +821,9 @@ namespace DGtal
      * @return the number of integer points within the polytope.
      *
      * @note Quite slow: obtained by checking every point of the polytope domain.
+     * @throws std::overflow_error if the count does not fit in std::size_t.
      */
-    Integer countWithinByScanning( Point low, Point hi ) const;
+    std::size_t countWithinByScanning( Point low, Point hi ) const;
 
     /**
      * Computes the number of integer points within the polytope up to
@@ -810,13 +835,13 @@ namespace DGtal
      * interior.
      *
      * @param[in] max the maximum number of points that are counted,
-     * the method exists when this number of reached.
+     * the method exits when this number is reached.
      *
-     * @return the number of integer points within the polytope up to .
+     * @return the smaller of the exact count and @a max.
      *
      * @note Quite slow: obtained by checking every point of the polytope domain.
      */
-    Integer countUpToByScanning( Integer max ) const;
+    std::size_t countUpToByScanning( std::size_t max ) const;
 
     /**
      * Computes the integer points within the polytope.

@@ -28,6 +28,7 @@
 
 
 //////////////////////////////////////////////////////////////////////////////
+#include <algorithm>
 #include <cstdlib>
 #include "DGtal/math/linalg/SimpleMatrix.h"
 #include "DGtal/geometry/volumes/BoundedLatticePolytopeCounter.h"
@@ -431,16 +432,9 @@ bool
 DGtal::BoundedLatticePolytope<TSpace>::
 isDomainPointInside( const Point& p ) const
 {
-  ASSERT( isValid() );
-  for ( Dimension i = 2*dimension; i < A.size(); ++i )
-    {
-      bool in_half_space =
-	I[ i ]
-	? A[ i ].dot( p ) <= B[ i ]
-	: A[ i ].dot( p ) <  B[ i ];
-      if ( ! in_half_space ) return false;
-    }
-  return true;
+  // The domain is a closed box. Its axial half-spaces may be strict
+  // or have been tightened independently of the box by a vector cut.
+  return isInside( p );
 }
 
 //-----------------------------------------------------------------------------
@@ -610,7 +604,7 @@ operator+=( LeftStrictUnitCell c )
 
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytope<TSpace>::
 count() const
 {
@@ -620,7 +614,7 @@ count() const
 
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytope<TSpace>::
 countInterior() const
 {
@@ -629,16 +623,40 @@ countInterior() const
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytope<TSpace>::
 countBoundary() const
 {
-  const auto clP = closurePolytope();
-  return clP.count() - countInterior();
+  const auto closed = closurePolytope();
+  BoundedLatticePolytopeCounter<Space> closure( closed );
+  BoundedLatticePolytopeCounter<Space> interior( *this );
+  const Dimension a = closure.longestAxis();
+  Point lo = closure.lowerBound();
+  Point hi = closure.upperBound();
+  hi[ a ] = lo[ a ];
+  Domain projected( lo, hi );
+  std::size_t count = 0;
+  for ( const auto& p : projected )
+    {
+      const auto outer = closure.intersectionIntervalAlongAxis( p, a );
+      if ( outer.first == outer.second ) continue;
+
+      const auto inner = interior.interiorIntersectionIntervalAlongAxis( p, a );
+      if ( inner.first == inner.second )
+        detail::addPolytopeCount( count, outer.first, outer.second );
+      else
+        {
+          // The interior section is contained in the closure section.
+          // Count only the two remaining pieces, even on very long lines.
+          detail::addPolytopeCount( count, outer.first, inner.first );
+          detail::addPolytopeCount( count, inner.second, outer.second );
+        }
+    }
+  return count;
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytope<TSpace>::
 countWithin( Point lo, Point hi ) const
 {
@@ -646,31 +664,45 @@ countWithin( Point lo, Point hi ) const
   Dimension b = 0;
   lo = lo.sup( D.lowerBound() );
   hi = hi.inf( D.upperBound() );
-  auto b_size = hi[ 0 ] - lo[ 0 ];
+  for ( Dimension a = 0; a < dimension; ++a )
+    if ( hi[ a ] < lo[ a ] ) return 0;
+
+  auto b_size = detail::polytopeSpan( lo[ 0 ], hi[ 0 ] );
   for ( Dimension a = 1; a < dimension; a++ )
     {
-      const auto a_size = hi[ a ] - lo[ a ];
+      const auto a_size = detail::polytopeSpan( lo[ a ], hi[ a ] );
       if ( b_size < a_size ) { b = a; b_size = a_size; }
     }
+  const Integer axialLo = lo[ b ];
+  const Integer axialHi = hi[ b ];
   hi[ b ] = lo[ b ];
-  Integer nb = 0;
+  std::size_t nb = 0;
   Domain localD( lo, hi );
   for ( auto&& p : localD )
     {
-      auto II = C.intersectionIntervalAlongAxis( p, b );
-      nb    += II.second - II.first;
+      const auto section = C.intersectionIntervalAlongAxis( p, b );
+      if ( section.first >= section.second ) continue;
+
+      // Clip the half-open section against the closed query range without
+      // computing the successor of the query's upper bound.
+      const Integer first = std::max( section.first, axialLo );
+      const Integer sectionLast = section.second - 1;
+      const Integer last = std::min( sectionLast, axialHi );
+      if ( first <= last )
+        detail::addPolytopeCount( nb, first, last, true );
     }
   return nb;
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytope<TSpace>::
-countUpTo( Integer max) const
+countUpTo( std::size_t max ) const
 {
+  if ( max == 0 ) return 0;
   BoundedLatticePolytopeCounter<Space> C( *this );
   Dimension a = C.longestAxis();
-  Integer nb  = 0;
+  std::size_t nb  = 0;
   Point lo    = D.lowerBound();
   Point hi    = D.upperBound();
   hi[ a ]     = lo[ a ];
@@ -678,8 +710,9 @@ countUpTo( Integer max) const
   for ( auto&& p : localD )
     {
       auto II = C.intersectionIntervalAlongAxis( p, a );
-      nb    += II.second - II.first;
-      if ( nb >= max ) return max;
+      const auto length = detail::polytopeSpan( II.first, II.second );
+      if ( length >= max - nb ) return max;
+      nb += detail::polytopeCountToSize( length );
     }
   return nb;
 }
@@ -695,6 +728,26 @@ getPoints( std::vector<Point>& pts ) const
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
+typename DGtal::BoundedLatticePolytope<TSpace>::LatticeSet
+DGtal::BoundedLatticePolytope<TSpace>::
+getLatticeSet() const
+{
+  const BoundedLatticePolytopeCounter<Space> counter( *this );
+  return counter.getLatticeSetAlongAxis( counter.longestAxis() );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TSpace>
+typename DGtal::BoundedLatticePolytope<TSpace>::LatticeSet
+DGtal::BoundedLatticePolytope<TSpace>::
+getLatticeSet( Dimension axis ) const
+{
+  const BoundedLatticePolytopeCounter<Space> counter( *this );
+  return counter.getLatticeSetAlongAxis( axis );
+}
+
+//-----------------------------------------------------------------------------
+template <typename TSpace>
 void
 DGtal::BoundedLatticePolytope<TSpace>::
 getKPoints( std::vector<Point>& pts, const Point& alpha_shift ) const
@@ -702,7 +755,6 @@ getKPoints( std::vector<Point>& pts, const Point& alpha_shift ) const
   pts.clear();
   BoundedLatticePolytopeCounter<Space> C( *this );
   Dimension a = C.longestAxis();
-  Integer nb  = 0;
   Point lo    = D.lowerBound();
   Point hi    = D.upperBound();
   hi[ a ]     = lo[ a ];
@@ -739,7 +791,6 @@ insertKPoints( PointSet& pts_set, const Point& alpha_shift ) const
 {
   BoundedLatticePolytopeCounter<Space> C( *this );
   Dimension a = C.longestAxis();
-  Integer nb  = 0;
   Point lo    = D.lowerBound();
   Point hi    = D.upperBound();
   hi[ a ]     = lo[ a ];
@@ -819,59 +870,64 @@ getBoundaryPoints( std::vector<Point>& pts ) const
 
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytope<TSpace>::
 countByScanning() const
 {
-  Integer nb = 0;
+  std::size_t nb = 0;
   for ( const Point & p : D )
-    nb += isDomainPointInside( p ) ? NumberTraits<Integer>::ONE : NumberTraits<Integer>::ZERO;
+    if ( isDomainPointInside( p ) ) detail::incrementPolytopeCount( nb );
   return nb;
 }
 
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytope<TSpace>::
 countInteriorByScanning() const
 {
-  Integer nb = 0;
+  std::size_t nb = 0;
   for ( const Point & p : D )
-    nb += isInterior( p ) ? NumberTraits<Integer>::ONE : NumberTraits<Integer>::ZERO;
+    if ( isInterior( p ) ) detail::incrementPolytopeCount( nb );
   return nb;
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytope<TSpace>::
 countBoundaryByScanning() const
 {
-  Integer nb = 0;
+  std::size_t nb = 0;
   for ( const Point & p : D )
-    nb += isBoundary( p ) ? NumberTraits<Integer>::ONE : NumberTraits<Integer>::ZERO;
+    if ( isBoundary( p ) ) detail::incrementPolytopeCount( nb );
   return nb;
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytope<TSpace>::
 countWithinByScanning( Point lo, Point hi ) const
 {
-  Integer nb = 0;
-  Domain D1( lo.sup( D.lowerBound() ), hi.inf( D.upperBound() ) );
+  std::size_t nb = 0;
+  lo = lo.sup( D.lowerBound() );
+  hi = hi.inf( D.upperBound() );
+  for ( Dimension a = 0; a < dimension; ++a )
+    if ( hi[ a ] < lo[ a ] ) return 0;
+  Domain D1( lo, hi );
   for ( const Point & p : D1 )
-    nb += isDomainPointInside( p ) ? NumberTraits<Integer>::ONE : NumberTraits<Integer>::ZERO;
+    if ( isDomainPointInside( p ) ) detail::incrementPolytopeCount( nb );
   return nb;
 }
 //-----------------------------------------------------------------------------
 template <typename TSpace>
-typename DGtal::BoundedLatticePolytope<TSpace>::Integer
+std::size_t
 DGtal::BoundedLatticePolytope<TSpace>::
-countUpToByScanning( Integer max) const
+countUpToByScanning( std::size_t max ) const
 {
-  Integer nb = 0;
+  if ( max == 0 ) return 0;
+  std::size_t nb = 0;
   for ( const Point & p : D ) {
-    nb += isDomainPointInside( p ) ? NumberTraits<Integer>::ONE : NumberTraits<Integer>::ZERO;
+    if ( isDomainPointInside( p ) ) ++nb;
     if ( nb >= max ) return max;
   }
   return nb;

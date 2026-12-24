@@ -12,7 +12,8 @@ set(DGTAL_TESTS_SRC
   testQuickHull
   testGenericLatticeConvexHull
   testAffineGeometry
-  testAffineBasis)
+  testAffineBasis
+  testAffineLatticeBasis)
 
 set(DGTAL_TESTS_VSRC
   testSphericalAccumulatorViewer)

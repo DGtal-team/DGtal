@@ -28,7 +28,9 @@
  */
 
 ///////////////////////////////////////////////////////////////////////////////
-#include <iostream>
+#include <cstddef>
+#include <iterator>
+#include <set>
 #include <vector>
 #include <algorithm>
 #include "DGtal/base/Common.h"
@@ -78,9 +80,10 @@ SCENARIO( "BoundedLatticePolytope< Z2 > unit tests", "[lattice_polytope][2d]" )
     }
     THEN( "It satisfies Pick's formula, ie 2*Area(P) = 2*#Int(P) + #Bd(P) - 2" ) {
       Polytope IntP = P.interiorPolytope();
-      auto   nb_int = IntP.count();
-      auto    nb_bd = P.count() - IntP.count();
-      auto    area2 = 5*7;
+      const auto nb_int = P.countInterior();
+      const auto nb_bd = P.countBoundary();
+      constexpr std::size_t area2 = 5 * 7;
+      REQUIRE( IntP.count() == nb_int );
       CAPTURE( nb_int );
       CAPTURE( nb_bd );
       CAPTURE( area2 );
@@ -118,7 +121,7 @@ SCENARIO( "BoundedLatticePolytope< Z2 > unit tests", "[lattice_polytope][2d]" )
       CAPTURE( boundary );
       std::set_union( interior.cbegin(), interior.cend(), boundary.cbegin(), boundary.cend(),
                       std::back_inserter( all ) );
-      REQUIRE( std::equal( inside.cbegin(), inside.cend(), all.cbegin() ) );
+      REQUIRE( inside == all );
     }
   }
   GIVEN( "A closed segment S at (4,0), (-8,-4)" ) {
@@ -220,7 +223,7 @@ SCENARIO( "BoundedLatticePolytope< Z3 > unit tests", "[lattice_polytope][3d]" )
       CAPTURE( boundary );
       std::set_union( interior.cbegin(), interior.cend(), boundary.cbegin(), boundary.cend(),
                       std::back_inserter( all ) );
-      REQUIRE( std::equal( inside.cbegin(), inside.cend(), all.cbegin() ) );
+      REQUIRE( inside == all );
     }
     WHEN( "Cut by some axis aligned half-space (1,0,0).x <= 3" ) {
       Polytope Q = P;
@@ -316,6 +319,110 @@ SCENARIO( "BoundedLatticePolytope< Z3 > unit tests", "[lattice_polytope][3d]" )
       REQUIRE( nb == nb_int + nb_bd );
     }
   }
+}
+
+SCENARIO( "Strict cuts change membership while the boundary uses the closure",
+          "[lattice_polytope][2d]" )
+{
+  using Space = SpaceND<2,int>;
+  using Point = Space::Point;
+  using Polytope = BoundedLatticePolytope<Space>;
+  const std::vector<Polytope::HalfSpace> noExtraHalfSpaces;
+  const Polytope::Domain domain( Point( -4, -2 ), Point( 4, 2 ) );
+  const Polytope box( domain, noExtraHalfSpaces.begin(), noExtraHalfSpaces.end() );
+
+  auto cut = box;
+  cut.cut( 0, true, 2, false );  // x < 2
+  cut.cut( 1, false, 1, false ); // y > -1
+
+  std::vector<Point> expected, expectedInterior, expectedBoundary;
+  for ( int x = -4; x <= 2; ++x )
+    for ( int y = -1; y <= 2; ++y )
+      {
+        if ( x < 2 && y > -1 ) expected.emplace_back( x, y );
+        if ( -4 < x && x < 2 && -1 < y && y < 2 )
+          expectedInterior.emplace_back( x, y );
+        else
+          expectedBoundary.emplace_back( x, y );
+      }
+
+  const auto checkPoints = []( std::vector<Point>& points,
+                               const std::vector<Point>& expectedPoints ) {
+    std::sort( points.begin(), points.end() );
+    CHECK( points == expectedPoints );
+  };
+  CHECK( cut.count() == expected.size() );
+  CHECK( cut.countInterior() == expectedInterior.size() );
+  CHECK( cut.countBoundary() == expectedBoundary.size() );
+  CHECK( cut.interiorPolytope().count() == expectedInterior.size() );
+  CHECK( cut.closurePolytope().count() == expectedInterior.size() + expectedBoundary.size() );
+  CHECK_FALSE( cut.isInside( Point( 2, 0 ) ) );
+  CHECK( cut.isBoundary( Point( 2, 0 ) ) );
+  CHECK( cut.countWithin( Point( -2, -1 ), Point( 2, 1 ) ) == 8 );
+  CHECK( cut.countWithinByScanning( Point( -2, -1 ), Point( 2, 1 ) ) == 8 );
+  CHECK_FALSE( cut.isDomainPointInside( Point( 2, 0 ) ) );
+  CHECK_FALSE( cut.isDomainPointInside( Point( 0, -1 ) ) );
+  CHECK( cut.countByScanning() == expected.size() );
+  CHECK( cut.countUpToByScanning( expected.size() + 1 ) == expected.size() );
+
+  // The vector overload can tighten an existing axial constraint
+  // while leaving the stored bounding domain unchanged.
+  auto tightened = box;
+  tightened.cut( Point( 1, 0 ), 1 );
+  CHECK_FALSE( tightened.isDomainPointInside( Point( 2, 0 ) ) );
+  CHECK( tightened.countByScanning() == 30 );
+  CHECK( tightened.countByScanning() == tightened.count() );
+
+  std::vector<Point> points{ Point( 10, 10 ) };
+  cut.getPoints( points );
+  checkPoints( points, expected );
+  cut.getPointsByScanning( points );
+  checkPoints( points, expected );
+  cut.getInteriorPoints( points );
+  checkPoints( points, expectedInterior );
+  cut.getBoundaryPoints( points );
+  checkPoints( points, expectedBoundary );
+
+  const Point shift( 1, -3 );
+  std::vector<Point> expectedKhalimsky;
+  for ( const auto& p : expected ) expectedKhalimsky.push_back( 2*p - shift );
+  for ( Dimension axis = 0; axis < 2; ++axis )
+    {
+      const auto packed = cut.getLatticeSet( axis );
+      CHECK( packed.axis() == axis );
+      CHECK( packed.size() == expected.size() );
+      auto unpacked = packed.toPointRange();
+      checkPoints( unpacked, expected );
+      for ( const auto& [key, row] : packed.data() )
+        {
+          CHECK( key[axis] == 0 );
+          CHECK( row.data().size() == 1 );
+        }
+    }
+  const auto packed = cut.getLatticeSet();
+  CHECK( packed.axis() == 0 );
+  auto unpacked = packed.toPointRange();
+  checkPoints( unpacked, expected );
+  CHECK_THROWS_AS( cut.getLatticeSet( 2 ), std::invalid_argument );
+
+  cut.getKPoints( points, shift );
+  checkPoints( points, expectedKhalimsky );
+
+  const Point sentinel( 100, 100 );
+  std::set<Point> inserted{ sentinel };
+  std::set<Point> expectedInserted( expected.begin(), expected.end() );
+  expectedInserted.insert( sentinel );
+  cut.insertPoints( inserted );
+  cut.insertPoints( inserted );
+  CHECK( inserted == expectedInserted );
+
+  std::set<Point> insertedKhalimsky{ sentinel };
+  std::set<Point> expectedInsertedKhalimsky( expectedKhalimsky.begin(),
+                                             expectedKhalimsky.end() );
+  expectedInsertedKhalimsky.insert( sentinel );
+  cut.insertKPoints( insertedKhalimsky, shift );
+  cut.insertKPoints( insertedKhalimsky, shift );
+  CHECK( insertedKhalimsky == expectedInsertedKhalimsky );
 }
 
 //                                                                           //
