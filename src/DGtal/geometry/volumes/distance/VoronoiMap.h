@@ -102,6 +102,10 @@ namespace DGtal
    * in an optimal way: on @a p processors, expected runtime is in
    * @f$ O(h.d.n^d / p)@f$.
    *
+   * The domain and the metric are copied, and the point predicate is only
+   * used during the construction. Hence, none of the constructor parameters
+   * need to outlive the instance.
+   *
    * This class is a model of concepts::CConstImage.
    *
    * @see &nbsp; \ref toricVol
@@ -264,7 +268,7 @@ namespace DGtal
      */
     const Domain &  domain() const
     {
-      return *myDomainPtr;
+      return myDomain;
     }
 
     /**
@@ -292,7 +296,7 @@ namespace DGtal
      */
     const SeparableMetric* metric() const
     {
-      return myMetricPtr;
+      return &myMetric;
     }
 
     /** Periodicity specification.
@@ -341,8 +345,11 @@ namespace DGtal
      * SeparableMetric metric.  The method associates to each point
      * satisfying the foreground predicate, the closest site for which
      * the predicate is false. This algorithm is O(h.d.|domain size|).
+     *
+     * @param [in] aPredicate the point predicate defining the sites (only
+     * used during the construction).
      */
-    void compute ( ) ;
+    void compute ( const PointPredicate & aPredicate ) ;
 
 
     /**
@@ -379,11 +386,8 @@ namespace DGtal
     // ------------------- Private members ------------------------
   private:
 
-    ///Pointer to the computation domain
-    const Domain * myDomainPtr;
-
-    ///Pointer to the point predicate
-    const PointPredicate * myPointPredicatePtr;
+    ///Copy of the computation domain
+    Domain myDomain;
 
     ///Copy of the image lower bound
     Point myLowerBoundCopy;
@@ -402,8 +406,8 @@ namespace DGtal
 
   protected:
 
-    ///Pointer to the separable metric instance
-    const SeparableMetric * myMetricPtr;
+    ///Copy of the separable metric instance
+    SeparableMetric myMetric;
 
     ///Voronoi map image
     CountedPtr<OutputImage> myImagePtr;

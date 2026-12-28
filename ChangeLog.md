@@ -24,6 +24,7 @@
 
 - *Geometry*
   - Fixing a missing include in `parallelIIShortcuts-viewer` example (David Coeurjolly, issue #1859, [#1862](https://github.com/DGtal-team/DGtal/pull/1862))
+  - `VoronoiMap` and `DistanceTransformation` now own a copy of their domain and metric. This fixes dangling pointers in the maps returned by `ShortcutsGeometry::getVoronoiMap` and `ShortcutsGeometry::getDistanceTransformation`, and in their python bindings (David Coeurjolly, [#1856](https://github.com/DGtal-team/DGtal/pull/1856))
 
 - *Doc*
   - `A` class renamed to avoid extra doxygen links in DOX (David Coeurjolly, [#1856](https://github.com/DGtal-team/DGtal/pull/1856))

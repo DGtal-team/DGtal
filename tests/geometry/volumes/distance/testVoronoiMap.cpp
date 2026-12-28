@@ -674,6 +674,52 @@ bool testSimple4D()
 }
 
 
+/**
+ * The map must not depend on its constructor parameters once built (e.g. when
+ * it is returned by a function in which they are local variables).
+ */
+bool testParametersLifetime()
+{
+  typedef InexactPredicateLpSeparableMetric<Z2i::Space> Metric;
+  typedef functors::NotPointPredicate<Z2i::DigitalSet> Predicate;
+  typedef DistanceTransformation<Z2i::Space, Predicate, Metric> DT;
+
+  unsigned int nbok = 0;
+  unsigned int nb = 0;
+
+  trace.beginBlock( "Independence from the constructor parameters" );
+
+  const Z2i::Domain initialDomain( Z2i::Point( 0, 0 ), Z2i::Point( 7, 7 ) );
+  Z2i::Domain domain = initialDomain;
+  Metric metric( 2.0 );
+  Z2i::DigitalSet sites( initialDomain );
+  sites.insertNew( Z2i::Point( 0, 0 ) );
+  Predicate predicate( sites );
+
+  const DT dt( domain, predicate, metric, { { true, false } } );
+
+  // Modifying the parameters must have no effect on the map.
+  domain = Z2i::Domain( Z2i::Point( 2, 2 ), Z2i::Point( 3, 3 ) );
+  metric = Metric( 1.0 );
+
+  nbok += dt.domain().lowerBound() == initialDomain.lowerBound()
+       && dt.domain().upperBound() == initialDomain.upperBound() ? 1 : 0;
+  nb++;
+  trace.info() << "(" << nbok << "/" << nb << ") domain" << std::endl;
+
+  nbok += std::abs( dt( Z2i::Point( 3, 4 ) ) - 5.0 ) < 1e-10 ? 1 : 0;
+  nb++;
+  trace.info() << "(" << nbok << "/" << nb << ") l_2 distance" << std::endl;
+
+  nbok += dt.projectPoint( Z2i::Point( 8, 0 ) ) == Z2i::Point( 0, 0 ) ? 1 : 0;
+  nb++;
+  trace.info() << "(" << nbok << "/" << nb << ") projection" << std::endl;
+
+  trace.endBlock();
+
+  return nbok == nb;
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // Standard services - public :
 
@@ -695,6 +741,7 @@ int main( int argc, char** argv )
     && testSimple3D()
     && testSimpleRandom3D()
     && testSimple4D()
+    && testParametersLifetime()
     ; // && ... other tests
 
   trace.emphase() << ( res ? "Passed." : "Error." ) << endl;
