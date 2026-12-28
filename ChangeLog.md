@@ -15,7 +15,7 @@
   - (DEV) Fix docker compilation issue. (Bertrand Kerautret,  [#1861](https://github.com/DGtal-team/DGtal/pull/1861))
   - (DEV) Add an option to use local boost version instead of fetching it with CPM. (Bertrand Kerautret,  [#1860](https://github.com/DGtal-team/DGtal/pull/1860))
   - (DEV) Freezing the ubuntu version of the Github Action to 24.04 to avoid python 3.9 issue with `ubuntu-latest` (David Coeurjolly,  [#1867](https://github.com/DGtal-team/DGtal/pull/1867))
-  - (DEV) Bump the Python version used by the Github Actions from 3.9 to 3.14 (David Coeurjolly)
+  - (DEV) Bump the Python version used by the Github Actions from 3.9 to 3.14 (David Coeurjolly, [#1869](https://github.com/DGtal-team/DGtal/pull/1869))
 
 
 - *Geometry*
