@@ -48,7 +48,9 @@
 
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
+#include <concepts>
 #include <iostream>
+#include <boost/iterator/iterator_concepts.hpp>
 #include <set>
 #include <string>
 #include "DGtal/base/Common.h"
@@ -71,7 +73,7 @@ namespace DGtal
   /**
     Description of template class 'DigitalSetByAssociativeContainer' <p>
 
-    \brief Aim: A wrapper class around a STL associative container for
+    \brief Aim: A wrapper class around a point container for
     storing sets of digital points within some given domain.
 
     Model of CDigitalSet.
@@ -82,7 +84,9 @@ namespace DGtal
     domain remains valid during the lifetime of your set.
 
    * @tparam TDomain type of domain on which the set will be defined (model of concepts::CDomain).
-   * @tparam TContainer STL associative container to store points (model of concepts::CSTLAssociativeContainer).
+   * @tparam TContainer Default-constructible point container with readable single-pass
+   * iterators, key lookup, insertion (point and range), erasure (point,
+   * iterator and range), size, empty and clear operations.
    *
    */
   template <typename TDomain, typename TContainer >
@@ -113,7 +117,9 @@ namespace DGtal
 
     ///Concept checks
     BOOST_CONCEPT_ASSERT(( concepts::CDomain< TDomain > ));
-    BOOST_CONCEPT_ASSERT(( concepts::CSTLAssociativeContainer< TContainer > ));
+    BOOST_CONCEPT_ASSERT(( boost::DefaultConstructible<Container> ));
+    BOOST_CONCEPT_ASSERT(( boost_concepts::ReadableIteratorConcept<ConstIterator> ));
+    BOOST_CONCEPT_ASSERT(( boost_concepts::SinglePassIteratorConcept<ConstIterator> ));
     BOOST_STATIC_ASSERT(( boost::is_same<typename Container::key_type, Point>::value ));
 
     // ----------------------- Standard services ------------------------------
@@ -131,6 +137,17 @@ namespace DGtal
      * @param d any domain.
      */
     DigitalSetByAssociativeContainer( Clone<Domain> d );
+
+    /**
+     * Creates an empty set with a chosen packing axis for axis-aware storage.
+     * @param d the embedding domain.
+     * @param axis the packing axis.
+     */
+    DigitalSetByAssociativeContainer( Clone<Domain> d, Dimension axis )
+      requires std::constructible_from<Container, Dimension>
+            && requires( const Container& storage ) { storage.axis(); }
+      : myDomain( d ), mySet( axis )
+    {}
 
     /**
      * Copy constructor.

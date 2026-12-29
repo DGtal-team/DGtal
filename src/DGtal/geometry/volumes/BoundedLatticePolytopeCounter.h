@@ -41,14 +41,20 @@
 
 //////////////////////////////////////////////////////////////////////////////
 // Inclusions
+#include <cstddef>
 #include <iostream>
 #include <map>
+#include <limits>
+#include <optional>
+#include "DGtal/kernel/CSpace.h"
 #include "DGtal/kernel/IntegralIntervals.h"
-#include "DGtal/geometry/volumes/BoundedLatticePolytope.h"
+#include "DGtal/kernel/LatticeSetByIntervals.h"
+
 //////////////////////////////////////////////////////////////////////////////
 
 namespace DGtal
 {
+  template <typename TSpace> class BoundedLatticePolytope;
 
   /////////////////////////////////////////////////////////////////////////////
   // template class BoundedLatticePolytopeCounter
@@ -61,15 +67,19 @@ namespace DGtal
      boost::DefaultConstructible, boost::Assignable.
 
      @tparam TSpace an arbitrary model of CSpace.
+     @tparam TPolytope the polytope type. Its first `2 * dimension`
+     constraints are the positive and negative axial bounds, in that order.
+     They have unit normals for BoundedLatticePolytope and normals scaled
+     by the common denominator for BoundedRationalPolytope.
    */
-  template < typename TSpace >
+  template < typename TSpace, typename TPolytope = BoundedLatticePolytope<TSpace> >
   class BoundedLatticePolytopeCounter
   {
     BOOST_CONCEPT_ASSERT(( concepts::CSpace< TSpace > ));
   public:
-    typedef BoundedLatticePolytopeCounter<TSpace>  Self;
+    typedef BoundedLatticePolytopeCounter<TSpace, TPolytope> Self;
     typedef TSpace                                 Space;
-    typedef BoundedLatticePolytope<TSpace>         Polytope;
+    typedef TPolytope                                      Polytope;
     using Integer          = typename Polytope::Integer;
     using Point            = typename Polytope::Point;
     using Vector           = typename Polytope::Vector;
@@ -113,6 +123,7 @@ namespace DGtal
     ///
     /// @return the interval `[b,e)` of intersection, which is such
     /// that `b==e` when there is no intersection.
+    /// @throws std::overflow_error if the exclusive endpoint is unrepresentable.
     Interval intersectionIntervalAlongAxis( Point p, Dimension a ) const;
 
     /// Computes the intersection of the lattice points of the
@@ -127,6 +138,7 @@ namespace DGtal
     ///
     /// @return the interval `[b,e)` of intersection, which is such
     /// that `b==e` when there is no intersection.
+    /// @throws std::overflow_error if the exclusive endpoint is unrepresentable.
     Interval interiorIntersectionIntervalAlongAxis( Point p, Dimension a ) const;
 
     /// @param a any axis with 0 <= a < d, where d is the dimension of the space.
@@ -137,7 +149,8 @@ namespace DGtal
     /// is the one that minimizes the projected area of the polytope
     /// along this axis.
     /// @see longestAxis
-    Integer countAlongAxis( Dimension a ) const;
+    /// @throws std::overflow_error if the count does not fit in std::size_t.
+    std::size_t countAlongAxis( Dimension a ) const;
 
     /// @param a any axis with 0 <= a < d, where d is the dimension of the space.
     /// @return the number of lattice point strictly inside the current polytope.
@@ -147,7 +160,32 @@ namespace DGtal
     /// is the one that minimizes the projected area of the polytope
     /// along this axis.
     /// @see longestAxis
-    Integer countInteriorAlongAxis( Dimension a ) const;
+    /// @throws std::overflow_error if the count does not fit in std::size_t.
+    std::size_t countInteriorAlongAxis( Dimension a ) const;
+
+    /// Counts lattice points in the intersection with the closed query box.
+    /// @param lo,hi the inclusive bounds of the query box.
+    /// @return the number of admissible points, or zero for an empty intersection.
+    /// @throws std::overflow_error if the count does not fit in std::size_t.
+    std::size_t countWithin( Point lo, Point hi ) const;
+
+    /// Counts at most @a limit points along lines parallel to @a a.
+    /// @param a the scan axis.
+    /// @param limit the maximum count to return.
+    /// @return the smaller of the exact count and @a limit.
+    std::size_t countUpToAlongAxis( Dimension a, std::size_t limit ) const;
+
+    /// Counts boundary lattice points along lines parallel to @a a.
+    /// @param a the scan axis.
+    /// @return the number of points satisfying all weak inequalities and
+    /// at least one equality.
+    /// @throws std::overflow_error if the count does not fit in std::size_t.
+    std::size_t countBoundaryAlongAxis( Dimension a ) const;
+
+    /// Appends boundary lattice points along lines parallel to @a a.
+    /// @param[out] pts the destination point range.
+    /// @param a the scan axis.
+    void getBoundaryPointsAlongAxis( PointRange& pts, Dimension a ) const;
 
     /// @param[out] pts the range of lattice points that are inside this polytope.
     /// @param a any axis with 0 <= a < d, where d is the dimension of the space.
@@ -179,6 +217,11 @@ namespace DGtal
     /// axis.
     LatticeSetByInterval getLatticeSet( Dimension a ) const;
 
+    /// @param a the packing axis in `[0, dimension)`.
+    /// @return the lattice points packed directly into one interval per line.
+    /// @throws std::invalid_argument if @a a is out of range.
+    DGtal::LatticeSetByIntervals<Space> getLatticeSetAlongAxis( Dimension a ) const;
+
     /// @param a any axis with 0 <= a < d, where d is the dimension of the space.
     ///
     /// @return the set of cells (as points with Khalimsky
@@ -201,9 +244,71 @@ namespace DGtal
     Point upperBound() const { return myUpper; }
 
 
+  private:
+    /// Selects the treatment of strict constraints during a scan.
+    enum class SectionMode { Membership, Interior, Closure };
+
+    /// Clips a closed box against the axial constraints.
+    /// @tparam Mode how to interpret the strictness flags.
+    /// @param[in,out] lo,hi the inclusive box bounds.
+    /// @return whether the clipped box contains a lattice point.
+    template <SectionMode Mode>
+    bool clipBox( Point& lo, Point& hi ) const;
+
+    /// Intersects a line and its closed coordinate range with the half-spaces.
+    /// @tparam Mode how to interpret the strictness flags.
+    /// @param p the transverse coordinates.
+    /// @param a the scan axis.
+    /// @param lo,hi the inclusive axial bounds.
+    /// @param first the first constraint to test. Earlier constraints must
+    /// already hold on the entire candidate section.
+    /// @return the inclusive interval, or std::nullopt for an empty section.
+    template <SectionMode Mode>
+    std::optional<Interval> section( Point p, Dimension a, const Integer& lo,
+                                     const Integer& hi, std::size_t first ) const;
+
+    /// Selects the longest axis of a nonempty closed box.
+    /// @param lo,hi the inclusive box bounds.
+    /// @return the first axis attaining the maximum extent.
+    static Dimension longestAxis( const Point& lo, const Point& hi );
+
+    /// Visits the nonempty sections of a box after clipping the axial bounds.
+    /// @tparam Mode how to interpret the strictness flags.
+    /// @param a the scan axis.
+    /// @param lo,hi the inclusive scan box bounds.
+    /// @param visit receives the line point and its inclusive interval.
+    /// Return false from the visitor to end the traversal.
+    template <SectionMode Mode, typename Visitor>
+    void visitSections( Dimension a, Point lo, Point hi, Visitor visit ) const;
+
+    /// Counts sections in a box, optionally stopping at a count threshold.
+    /// @tparam Mode how to interpret the strictness flags.
+    /// @param a the scan axis.
+    /// @param lo,hi the inclusive scan box bounds.
+    /// @param limit the stopping threshold, if any.
+    /// @return the count, capped at @a limit when supplied.
+    template <SectionMode Mode>
+    std::size_t countSections( Dimension a, Point lo, Point hi,
+                               std::optional<std::size_t> limit = {} ) const;
+
+    /// Visits the two possible pieces of the boundary on each line.
+    /// @param a the scan axis.
+    /// @param visit receives the line point and an inclusive interval.
+    template <typename Visitor>
+    void visitBoundarySections( Dimension a, Visitor visit ) const;
+
+    /// Appends all points from an inclusive section.
+    /// @param[out] pts the destination point range.
+    /// @param p the transverse coordinates.
+    /// @param a the scan axis.
+    /// @param interval the inclusive coordinate range along @a a.
+    static void appendSection( PointRange& pts, Point p, Dimension a,
+                               const Interval& interval );
+
+  public:
     // --------------------------- protected data -----------------------------------
     /// The associated polytope.
-    const Polytope* myPolytope;
+    const Polytope* myPolytope = nullptr;
     /// The lower point of the tight bounding box to the associated polytope.
     Point myLower;
     /// The upper point of the tight bounding box to the associated polytope.
@@ -224,3 +329,8 @@ namespace DGtal
 
 #undef BoundedLatticePolytopeCounter_RECURSES
 #endif // else defined(BoundedLatticePolytopeCounter_RECURSES)
+
+// The polytope's inline counting methods also include this header.
+#if !defined BoundedLatticePolytope_h
+#include "DGtal/geometry/volumes/BoundedLatticePolytope.h"
+#endif

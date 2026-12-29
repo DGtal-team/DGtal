@@ -1,5 +1,6 @@
 set(DGTAL_TESTS_SRC_KERNEL
    testDigitalSet
+   testCompressedDigitalSets
    testHyperRectDomain
    testInteger
    testPointVector

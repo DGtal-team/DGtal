@@ -31,6 +31,7 @@
 #include <iostream>
 #include <vector>
 #include <algorithm>
+#include <limits>
 #include <random>
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/SpaceND.h"
@@ -42,8 +43,7 @@
 using namespace std;
 using namespace DGtal;
 
-std::random_device rd;
-std::mt19937 g(rd());
+std::mt19937 g( 42 );
 std::uniform_real_distribution<double> uniform(-1.0, 1.0);
 
 template <typename RealPoint>
@@ -578,4 +578,87 @@ SCENARIO( "AffineGeometry< Z3 > orthogonality", "[affine_geom][3d]" )
       REQUIRE( nb_C_zero == nb_N_zero );
     }
   }
+}
+
+TEST_CASE( "Affine rank widens coordinates before taking differences",
+           "[affine_subset][overflow]" )
+{
+  using Input = DGtal::PointVector<2, DGtal::int32_t>;
+  using Wide = DGtal::PointVector<2, DGtal::int64_t>;
+  using Affine = DGtal::AffineGeometry<Wide>;
+  const auto lo = std::numeric_limits<DGtal::int32_t>::min();
+  const auto hi = std::numeric_limits<DGtal::int32_t>::max();
+  const std::vector<Input> points { Input( lo, 0 ), Input( hi, 0 ) };
+  const std::vector<std::size_t> indices { 1, 0 };
+  CHECK( Affine::affineDimension( points ) == 1 );
+  CHECK( Affine::affineSubset( points, indices ) == indices );
+
+  Wide normal;
+  DGtal::functions::getOrthogonalVector( normal, points, indices );
+  CHECK( ( normal == Wide( 0, 1 ) || normal == Wide( 0, -1 ) ) );
+  DGtal::functions::getOrthogonalVector( normal, points );
+  CHECK( ( normal == Wide( 0, 1 ) || normal == Wide( 0, -1 ) ) );
+
+  using Exact = DGtal::PointVector<2, DGtal::BigInteger>;
+  const std::vector<Wide> widePoints {
+    Wide( std::numeric_limits<DGtal::int64_t>::min(), 0 ),
+    Wide( std::numeric_limits<DGtal::int64_t>::max(), 0 ) };
+  CHECK( DGtal::AffineGeometry<Exact>::affineDimension( widePoints ) == 1 );
+}
+
+TEST_CASE( "Rank tests vector components without squaring them", "[affine_subset]" )
+{
+  using Lattice = DGtal::PointVector<2, DGtal::int32_t>;
+  using Real = DGtal::PointVector<2, double>;
+  const std::vector<Lattice> line { Lattice::zero, Lattice( 65536, 0 ) };
+  const auto [ origin, basis ] = DGtal::AffineGeometry<Lattice>::affineBasis( line );
+  CHECK( origin == Lattice::zero );
+  REQUIRE( basis.size() == 1 );
+  CHECK( basis.front() == Lattice( 1, 0 ) );
+
+  using Affine = DGtal::AffineGeometry<Real>;
+  const std::vector<Real> shortSegment { Real::zero, Real( 1e-8, 0 ) };
+  const std::vector<Real> negligible { Real::zero, Real( 1e-13, 0 ) };
+  CHECK( Affine::affineDimension( shortSegment, 1e-12 ) == 1 );
+  CHECK( Affine::affineDimension( negligible, 1e-12 ) == 0 );
+}
+
+TEST_CASE( "Normal cofactors use the internal integer type", "[orthogonal_vector]" )
+{
+  using Point = DGtal::PointVector<3, DGtal::int32_t>;
+  using Affine = DGtal::AffineGeometry<Point>;
+  const DGtal::int32_t m = 65536;
+  const std::vector<Point> basis { Point( m, m, 1 ), Point( m, m-1, 1 ) };
+  const Point expected( 1, 0, -m );
+  const auto normal = Affine::orthogonalVector<DGtal::int64_t>( basis );
+  CHECK( ( normal == expected || normal == -expected ) );
+
+  // Here the raw cofactor is 2^32, while its primitive reduction is a unit.
+  const std::vector<Point> scaledAxes { Point( m, 0, 0 ), Point( 0, m, 0 ) };
+  const auto axisNormal = Affine::orthogonalVector<DGtal::int64_t>( scaledAxes );
+  CHECK( ( axisNormal == Point( 0, 0, 1 ) || axisNormal == Point( 0, 0, -1 ) ) );
+}
+
+TEST_CASE( "An affine simplex identifies injective coordinate axes",
+           "[affine_subset][pivots]" )
+{
+  using Point = DGtal::PointVector<4, int>;
+  using Affine = DGtal::AffineGeometry<Point>;
+  const Point origin( 5, -2, 1, 4 );
+  const std::vector<Point> points { origin, origin, Point( 5, -2, 2, 4 ),
+                                   Point( 5, -2, 3, 4 ), Point( 5, -2, 2, 6 ) };
+  const auto [ simplex, pivots ] = Affine::affineSubsetWithPivots( points );
+  const Affine::Sizes expectedSimplex { 0, 2, 4 };
+  const Affine::Sizes expectedPivots { 2, 3 };
+  CHECK( simplex == expectedSimplex );
+  CHECK( pivots == expectedPivots );
+  const auto [ emptySimplex, emptyPivots ] =
+    Affine::affineSubsetWithPivots( std::vector<Point>{} );
+  CHECK( emptySimplex.empty() );
+  CHECK( emptyPivots.empty() );
+  const auto [ singleton, singletonPivots ] =
+    Affine::affineSubsetWithPivots( std::vector<Point>{ origin } );
+  REQUIRE( singleton.size() == 1 );
+  CHECK( singleton.front() == 0 );
+  CHECK( singletonPivots.empty() );
 }

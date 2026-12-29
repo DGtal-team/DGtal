@@ -19,6 +19,8 @@ famous "QuickHull" algorithm by Barber et al. \cite barber1996 , and
 how to use it to compute convex hulls and Delaunay convex cell
 decompositions.
 
+For implementation details and measurements see @subpage moduleQuickHullDeveloper.
+
 [TOC]
 
 
@@ -38,6 +40,11 @@ input sets of points exactly. You may also use class
 GenericLatticeConvexHull to compute the convex hull of non full
 dimensional sets. See  \ref dgtal_quickhull_sec4
 
+@note Since version 2.2.1, specialized 2D and 3D convex hull
+algorithms are available, see ConvexityHelper \ref
+dgtal_quickhull_sec3 for the automatic selection of the best convex
+hull algorithms depending on data and dimension.
+
 @section dgtal_quickhull_sec1 The QuickHull convex hull algorithm
 
 The objective of the QuickHull algorithm is to compute the convex hull
@@ -55,42 +62,26 @@ inside the current hull, or it is associated to only one facet.
 Points \b on each facet and \b neighbors of facets are computed (easy
 for a simplex) and all the facets are then queued.
 
-2. While the queue of facets is not empty, the front facet \a f is popped.
-   - ignore it if contains no "above" point(s)
-   - otherwise pick the furthest above point \a p
-   - find by neighbor adjacencies from \a f all the facets visible from \a p (i.e. \a p is above them)
-   - define the horizon H as the set of ridges R, where a ridge is a pair of two neighbor facets, where the first is visible from \a p, whilst the second is not.
-   - define the new facets as the ones formed by the umbrella from \a p to its ridges.
-   - merge possible parallel facets and update "on" points
-   - reassign "above" points of \a f to these new facets and put them into the queue
 
-3. The algorithm stops when all current facets have no "above" points.
+2. Select a furthest outside point P of the next nonempty facet.
+   Traverse adjacent facets whose closed exterior contains P.
+   Their interface with the retained facets is the horizon.
+   Join P to each horizon ridge, combining pieces of each tangent facet.
+   Update neighbors and redistribute the displaced outside points.
+3. Repeat until no outside points remain. Extract vertices if requested.
 
-4. Optionally it extracts vertices of the convex hull polytope by
-determining the "on" points that belong to at least \a d facets.
+Facets can have arbitrarily many vertices. This preserves coplanar faces
+and non-simplicial Delaunay cells. Exactness requires sufficient integer
+range throughout the computation, including lifting and height tests.
 
-@note In opposition to the usual `qhull` implementation, this
-class uses a kernel that can be chosen in order to provide exact
-computations. This is the case for lattice points, but also rational
-points. Computation times are very similar.
+@subsection qh_batches Adding points in batches
 
-@note In opposition to `CGAL 3D convex hull` package, or with the
-arbitrary dimensional `CGAL dD Triangulation` package, this algorithm does
-not build a simplicial convex hull. Facets may not be triangles or
-simplices in higher dimensions. This happens frequently for lattice
-points, where coplanar and cospherical situations are common.
-
-@note This version is generally more than twice faster than `CGAL` function
-`convex_hull_3` for the usual CGAL kernels Cartesian and
-Exact_predicates_inexact_constructions_kernel.
-
-@note However this implementation is not tailored for incremental
-dynamic convex hull computations.
-
-@note Last, the method for computing the Delaunay triangulation by
-using the convex hull in a higher dimensional space is generally much
-slower than CGAL method for computing the Delaunay triangulation by
-point location (5-10 times slower in our experience).
+QuickHull is also an **incremental** algorithm since 2.2.1. After a
+successful full-dimensional computation, you can update the convex
+hull with new batches of points. Just call QuickHull::addPoints and
+check its Boolean result for success. Depending on the second
+argument, duplicated points may or may not be removed. For
+lower-dimensional inputs see @ref dgtal_quickhull_sec4.
 
 @section dgtal_quickhull_sec2 Convex hull and Delaunay cell complex
 
@@ -139,12 +130,6 @@ then the following table sums up these rules.
 If you use rational kernels with a given precision \f$ p \f$, you
 should divide the above values by \f$ p \f$.
 
-@note With respect to the choice DGtal::int64_t for both
-`CoordinateInteger` and `InternalInteger`, expect a 25 times slow-down
-factor if you use DGtal::BigInteger for `InternalInteger`, and a 35
-times slow-down factor if you use DGtal::BigInteger for both
-`CoordinateInteger` and `InternalInteger`.
-
 @subsection dgtal_quickhull_sec21 Convex hull of lattice points
 
 To compute the convex hull of lattice points, you need to include `QuickHull.h`.
@@ -187,24 +172,6 @@ OBJ file.
 </td>
 </tr>
 </table>
-
-To give an idea of computation times, for 1e7 lattice points randomly chosen in a ball of radius 1000, computations times are as follows on a Macbook pro (processor 2,7 GHz Quad-Core Intel Core i7, memory 16 GB 2133 MHz LPDDR3):
-
-\verbatim
-examples/geometry/tools/exampleLatticeBallQuickHull3D 10000000 1000
-
-#points=9990515 #vertices=14183 #facets=28036
-purge duplicates= 4221 ms.
-init simplex    = 223 ms.
-quickhull core  = 3214 ms.
-compute vertices= 255 ms.
-total time      = 7913 ms.
-\endverbatim
-
-@note Half of the time is spent on removing duplicated input
-points. If you know that your range of points does not contain
-duplicates, you can specify it to QuickHull::setInput.
-
 
 @subsection dgtal_quickhull_sec22 Convex hull of rational points
 
@@ -268,28 +235,6 @@ that represents the convex hull boundary and save it as OBJ file.
 
 </table>
 
-To give an idea of computation times, for 1e7 real points randomly chosen in a ball of radius 1000, computations times are as follows on a Macbook pro (processor 2,7 GHz Quad-Core Intel Core i7, memory 16 GB 2133 MHz LPDDR3), for a precision of 1024:
-
-\verbatim
-examples/geometry/tools/exampleRationalBallQuickHull3D 10000000 1000 1024
-
-#points=10000000 #vertices=14267 #facets=28503
-purge duplicates= 4049 ms.
-init simplex    = 322 ms.
-quickhull core  = 3271 ms.
-compute vertices= 239 ms.
-total time      = 7882 ms.
-\endverbatim
-
-@note Half of the time is spent on removing duplicated input
-points. If you know that your range of points does not contain
-duplicates, you can specify it to QuickHull::setInput.
-
-@note If you choose a too big precision, integer computations required
-by convex hull computations might overflow. You may consider using
-DGtal::BigInteger at least for the internal integer representation.
-
-
 @subsection dgtal_quickhull_sec23 Delaunay cell complex of lattice points (2D)
 
 Computing the Delaunay complex of lattice points is very similar to computing its convex hull. You should just use the appropriate kernel as follows:
@@ -331,20 +276,6 @@ facet numbered `hull.nbFiniteFacets()`.
 </tr>
 </table>
 
-To give an idea of computation times, for 1e6 lattice points randomly chosen in a ball of radius 1000, computations times are as follows on a Macbook pro (processor 2,7 GHz Quad-Core Intel Core i7, memory 16 GB 2133 MHz LPDDR3):
-
-\verbatim
-examples/geometry/tools/exampleLatticeBallDelaunay2D 1000000 1000
-
-#points=856202 #vertices=856202 #facets=1459906
-purge duplicates= 284 ms.
-init simplex    = 15 ms.
-quickhull core  = 19316 ms.
-compute vertices= 1109 ms.
-total time      = 20723 ms.
-\endverbatim
-
-
 @subsection dgtal_quickhull_sec24 Delaunay cell complex of rational points (2D)
 
 It is completely similar with the previous example, just replace the kernel by DelaunayRationalKernel and specify a precision at kernel instantiation.
@@ -361,7 +292,7 @@ meaningful after a convex hull computation:
 - QuickHull::comp2input the injective mapping giving for each processed point index its index in the input point range.
 
 - QuickHull::p2v the map giving for each processed point index its
-  index in the range of vertices (or UNASSIGNED if it is not an index)
+  index in the range of vertices (or UNASSIGNED for a nonvertex)
 
 - QuickHull::v2p the map giving for each vertex index its index in the
   range of processed points.
@@ -371,15 +302,15 @@ To sum up, the maps are as follows and give indices in respective arrays:
 \verbatim
               input2comp                        p2v
 input points ------------> processed points ----------> convex hull vertices
-(user given)               (no duplicates)                 (output)
+(user given)               (optionally deduplicated)      (output)
 
               comp2input                        v2p
 input points <------------ processed points <---------- convex hull vertices
-(user given)               (no duplicates)                 (output)
+(user given)               (optionally deduplicated)      (output)
 
 \endverbatim
 
-QuickHull:timings stores also the respective times taken by each step
+QuickHull::timings stores also the respective times taken by each step
 of the computation (see examples).
 
 
@@ -392,10 +323,25 @@ QuickHull::status. Possible states are
 - QuickHull::Status::FacetsCompleted All facets of the convex hull are identified.
 - QuickHull::Status::VerticesCompleted All vertices of the convex hull are determined.
 - QuickHull::Status::AllCompleted Same as VerticesCompleted.
-- QuickHull::Status::NotFullDimensional Error: the initial simplex is not full dimensional.
+- QuickHull::Status::NotFullDimensional The run cannot proceed in the kernel dimension. For a known maximal simplex, its size minus one gives the affine rank for nonempty input.
 - QuickHull::Status::InvalidRidge Error: some ridge is not consistent (probably integer overflow).
 - QuickHull::Status::InvalidConvexHull Error: the convex hull does not contain all its points (probably integer overflow).
 
+
+QuickHull::affineSimplex returns the cached maximal affine simplex
+in processed-point indices. A nonempty simplex of size `r + 1`
+identifies rank `r`. An engaged empty range denotes an empty input.
+A disengaged result means the exact rank is unknown, which can occur
+when initialization sees too few points to reach full dimension.
+
+For a lattice hull of reduced rank, ConvexityHelper reuses a known
+simplex when handing the input to GenericLatticeConvexHull. The
+overload of GenericLatticeConvexHull::compute that takes simplex
+indices expects them in the supplied input range. Use
+QuickHull::comp2input when translating from processed indices back to
+the original input. The simplex determines the affine span. The direct path also reuses
+it for QuickHull initialization. Slice reduction can discard some of
+its points, so the reduced candidate hull chooses its own simplex.
 
 @section dgtal_quickhull_sec3 Use ConvexityHelper as a shortcut
 
@@ -403,19 +349,136 @@ Class ConvexityHelper offers several functions that makes easier the
 computation of convex hull or Delaunay complex (of course with a
 little bit less flexibility than using QuickHull directly).
 
+@subsection dgtal_quickhull_selection How ConvexityHelper selects a lattice hull algorithm
+
+Both ConvexityHelper::computeConvexHullVertices and
+ConvexityHelper::computeLatticePolytope use the following rules. The
+first returns extreme points. The second constructs a bounded intersection
+of half-spaces in ambient coordinates. The thresholds are empirical.
+The dimension in this table is the ambient dimension, including when
+all points happen to lie in a proper affine subspace.
+The planar scan builds the lower and upper chains of the sorted points
+using Andrew's algorithm \cite Andrew1979 .
+
+| Input | Preparation | Final computation |
+| --- | --- | --- |
+| 2D vector, narrow box | Keep line extrema in a dense array | Andrew's two chains |
+| Other 2D vectors | Lexicographic order, skipping sorting when already ordered | Andrew's two chains |
+| 2D intervals | Read ordered line extrema | Andrew's two chains |
+| 3D vector, small or very dispersed | Use original points | Direct hull |
+| 3D vector, compact projection | Grid of line extrema, then planar chains | Hull of slice vertices |
+| Other 3D vectors | Group and order slices by sorting, then planar chains | Hull of slice vertices |
+| 3D intervals | Read line extrema, optionally group by slice | Hull of retained points |
+| Dimension 4 and above | Use vector directly or extract interval extrema | Direct hull |
+
+In 2D a narrow box has a shorter inclusive side at most the input size
+and at most 1048576. For the remaining inputs, comparison sorting handles
+up to 64 points. Larger inputs use radix sorting for standard signed
+integers up to 64 bits. Other coordinate types use comparison sorting.
+The dense arrays in both dimensions require these fixed-width signed
+coordinates. The planar polytope follows directly from the ordered cycle,
+including points and segments. See @ref dgtal_quickhull_cgal_planar.
+
+@par Three-dimensional vectors
+For fewer than 64 input points the helper skips reduction. Otherwise
+one pass determines the box. Write its inclusive side lengths in increasing
+order as W0, W1 and W2. Slice perpendicular to the shortest axis and
+take line extrema along the longest axis. The projected grid then has
+S = W0 times W1 entries. Equal widths favor xy slices with extrema along y.
+For n input points the first applicable rule wins.
+
+- If S exceeds 50 times n, use the original input.
+- If S is at most n and at most 1048576, use a grid when the coordinate
+  type permits. Each entry holds two coordinates (8 MiB maximum for
+  32-bit coordinates). Traversal in slice and line order feeds Andrew's
+  scan directly. Reduction takes O(n + S) time and O(S) auxiliary space.
+- Otherwise sort by slice, line and position along the line, then scan.
+
+Every discarded point belongs to the convex hull of retained points in
+its own slice. Taking the hull of their union therefore preserves the
+ambient hull and its affine dimension. This also works for hollow objects
+and disconnected rows. The projection size is a proxy for occupancy.
+A single outlier can change the selected path.
+
+@par Packed inputs and explicit slices
+For LatticeSetByIntervals the packing axis fixes the line direction.
+In 3D the helper uses the wider transverse axis in each slice. Apply
+the small and dispersed tests above to the endpoint count and the
+projected area perpendicular to packing. Otherwise stable grouping by
+the frozen coordinate preserves the existing planar order.
+For explicit cuts use ConvexityHelper::computeConvexHullVerticesBySlices.
+The requested axes override automatic axis selection and slices are
+processed even on sparse inputs. The UnorderedSetByBlock overload uses
+the two extreme occupied bits of each nonempty word before sorting.
+The final hull runs once on the candidates. Higher-dimensional explicit
+slices are also available.
+
+@par Final hull and degeneracies
+Outside the specialized planar path the helper uses QuickHull, with a
+simplex shortcut for small polytope inputs. GenericLatticeConvexHull
+handles reduced affine dimension when needed. The requested Minkowski
+constraints are built by the usual polytope routines. Check canBeSummed()
+before adding coordinate segments. Vertex order in 3D can depend on the
+selected path. Use QuickHull directly when original input indices,
+facet adjacency or incremental insertion are needed.
+See @ref dgtal_quickhull_spatial_times for measurements.
+
 @subsection dgtal_quickhull_sec31 Build a lattice polytope (nD)
 
-Building a lattice polytope in nD just requires a call to
-ConvexityHelper::computeLatticePolytope.
+ConvexityHelper::computeLatticePolytope returns a closed lattice
+polytope in ambient coordinates for any affine rank.
+ConvexityHelper::computeConvexHullVertices returns the hull vertices.
+Both accept a vector of points or a LatticeSetByIntervals.
 
-\code
-std::vector<Z2i::Point> V = { Point(0,0), Point(-4,-1), Point(-3,5), Point(7,3), Point(5, -2) };
-const auto P = ConvexityHelper< 2 >::computeLatticePolytope( V );
-\endcode
+For an interval set, these methods keep at most two points per
+nonempty line. Every point on the line lies between its global
+extrema, even if the intervals have gaps. The retained points
+therefore generate the same convex hull.
 
-@note For dimension up to 3D, you may indicate if you wish your lattice
-polytope to be Minkowski summable by a cubical grid cell (see
-ConvexityHelper::computeLatticePolytope reference doc).
+@code{.cpp}
+using Helper = DGtal::ConvexityHelper<2>;
+using Point = Helper::Point;
+const DGtal::LatticeSetByIntervals<Helper::Space> points{
+  Point( 0, 0 ), Point( 4, 0 ), Point( 0, 2 ), Point( 4, 2 )
+};
+const auto polytope = Helper::computeLatticePolytope( points );
+const auto vertices = Helper::computeConvexHullVertices( points );
+@endcode
+
+Include <tt>DGtal/geometry/volumes/ConvexityHelper.h</tt> and
+<tt>DGtal/kernel/LatticeSetByIntervals.h</tt> for this example.
+
+The optional `make_minkowski_summable` argument requests additional
+constraints for axis-aligned Minkowski sums where supported. Check
+BoundedLatticePolytope::canBeSummed before performing these sums.
+A hull of reduced affine rank may have a valid half-space
+representation without the additional constraints.
+
+@subsection qh_indexed_boundary Extract facets and their neighbors
+
+Use ConvexityHelper::computeConvexHullFacets for a full-dimensional
+lattice hull. Given a point vector X in 3D, the following call returns
+one polygon per geometric facet. Adjacent polygons share a ridge.
+
+@code
+using Helper = DGtal::ConvexityHelper<3,int,std::int64_t>;
+Helper::PointRange vertices;
+std::vector<Helper::IndexRange> faces, neighbors;
+if (Helper::computeConvexHullFacets(vertices, faces, X, true, &neighbors))
+{
+  // faces[f] indexes vertices. neighbors[f] indexes faces.
+  // The two lists need not have corresponding orders.
+}
+@endcode
+
+Omit the last argument to skip copying adjacency. The method returns
+false for reduced rank. Use computeConvexHullVertices or
+computeLatticePolytope if points and segments must also be represented.
+In 2D it links consecutive vertices of the planar cycle. In 3D it uses
+the same automatic slice selection as the vertex method. The lattice
+surface and cell complex constructors share this path. Higher dimensions
+use direct QuickHull. See @ref dgtal_quickhull_cgal for separate timings
+of vertex and facet extraction.
 
 @subsection dgtal_quickhull_sec32 Get boundary surface of lattice convex hull (3D)
 
@@ -428,10 +491,9 @@ hull of a set of 3D lattice points.
 
 You can use ConvexityHelper::computeConvexHullCellComplex to build a
 cell complex that represents the convex hull of the given lattice
-points. This complex has exactly 1 full dimension cell, as many
-codimension 1 facets as the number of polytope faces, and as many
-vertices than the points lying on the convex hull boundary.
-w
+points. The complex has one finite full-dimensional cell, one face per
+geometric facet and one vertex per extreme point.
+
 \code
 typedef ConvexityHelper< 3 > Helper;
 typedef Helper::Point        Point;
@@ -540,13 +602,32 @@ You can have a look at exampleRationalBallDelaunay3D.cpp for a complete example,
 
 \image html exampleRationalBallDelaunay3D-100.jpg "Delaunay cell decomposition of 100 randomly chosen points in a 3D ball with radius 10, with precision 100 and retraction 0.25"
 
-@section dgtal_quickhull_sec4 Generic convex hulls
+@section dgtal_quickhull_sec4 Generic lattice convex hulls
 
-Since 2.0, you can compute the convex hull of any input set of point
-\a X in any dimension, whatever the affine dimension of \a X. The core
-class is GenericLatticeConvexHull, parameterized by the dimension of
-input points, the coordinate type for points and a type for internal
-computations and output.
+Since 2.0, GenericLatticeConvexHull computes the convex hull of a set
+of integer points of any affine dimension. Its template parameters
+specify the ambient dimension, the coordinate type for input and
+output points, and the integer type used for internal computations.
+Call GenericLatticeConvexHull::compute with the input points before
+using the hull or counting its lattice points.
+
+Algorithm selection uses the **affine dimension** of the input. For
+reduced rank, first express all points in a saturated lattice basis.
+The widths used by the selection rules are measured in these coordinates.
+
+| Affine dimension | Computation |
+| --- | --- |
+| Empty, zero or one | Dedicated empty, singleton and segment cases |
+| Two | Andrew's planar scan, with the same line reduction and sorting choices as ConvexityHelper |
+| Three | Automatic slice selection followed by QuickHull, or direct QuickHull |
+| Four or more | Direct QuickHull |
+
+For example, a planar set in 4D uses the planar scan. Its edges are
+computed in two coordinates and its vertices are returned in the
+original four coordinates. Vertex order may change. Use vertex2point
+to recover original indices. Counting still uses the saturated lattice.
+ConvexityHelper benefits from these paths when it delegates reduced
+hulls to GenericLatticeConvexHull. See @ref qh_intrinsic for timings.
 
 Its use is quite simple. The following example draws at random 100000
 sets of 3-9 points in 3D, and computes the proportions of the affine
@@ -562,40 +643,40 @@ It outputs
 77.5% are 3-dimensional #V=6.41 #F=8.62 (77513/77513)
 \endverbatim
 
-Essentially, you call method GenericLatticeConvexHull::compute with an
-input set of points and the instantiated GenericLatticeConvexHull
-object holds the convex hull in its following public data members:
+@subsection dgtal_quickhull_generic_coordinates Hull data and coordinate systems
 
-- GenericLatticeConvexHull::affine_dimension The affine dimension of
-  the input set.
+After GenericLatticeConvexHull::compute succeeds, the following
+members describe the hull.
 
-- GenericLatticeConvexHull::positions The positions of the
-  verticesfacets (a subset of the input points).
+- GenericLatticeConvexHull::affine_dimension is the affine dimension
+  of the input, with -1 for an empty set and 0 for a singleton.
+- GenericLatticeConvexHull::points stores the input points in their
+  original order, converted to the chosen coordinate type.
+- GenericLatticeConvexHull::positions stores the hull vertices in
+  ambient coordinates. GenericLatticeConvexHull::vertex2point maps
+  each vertex to an index in the original input.
+- GenericLatticeConvexHull::facets lists each facet by indices into
+  GenericLatticeConvexHull::positions.
+- GenericLatticeConvexHull::projected_points stores one entry per input
+  point, in input order. For a full-dimensional hull, these are the
+  original coordinates. In lower dimension \f$r\f$, the first
+  \f$r\f$ entries are the saturated lattice coordinates and the
+  remaining entries are zero.
+- GenericLatticeConvexHull::affine_lattice_basis holds the saturated
+  coordinate map for a nonempty hull of reduced dimension. Pass the
+  first \f$r\f$ coordinates of a projected point to
+  AffineLatticeBasis::recompose to recover its ambient position.
+- GenericLatticeConvexHull::affine_basis describes the affine span in
+  echelon form. In reduced dimension, use the saturated map to
+  interpret GenericLatticeConvexHull::projected_points.
+- GenericLatticeConvexHull::projected_dilation is retained for
+  compatibility and equals 1 after computation.
 
-- GenericLatticeConvexHull::facets The range giving for each facet the
-  indices of its vertices.
-
-- GenericLatticeConvexHull::points The set of input points, indexed as
-  in the input, possibly converted into the chosen coordinate type.
-
-- GenericLatticeConvexHull::vertex2point The indices of the vertices
-  of the convex hull in the input set.
-
-- GenericLatticeConvexHull::projected_points The set of projected
-  input points, indexed as in the input, converted into the chosen
-  coordinate type. If the affine dimension \a k is equal to the
-  ambient dimension \a n, then it is equal to
-  GenericLatticeConvexHull::points. Otherwise the last \f$ n-k \f$
-  coordinates are null).
-
-- GenericLatticeConvexHull::affine_basis The affine basis used for
-  projection (identity if the convex hull is full dimensional,
-  otherwise a basis in reduced echelon form).
-
-
-You may yave a look at exampleGenericLatticeConvexHull3D.cpp and
-exampleGenericLatticeConvexHull4D.cpp for examples of use of this
-class.
+See \ref moduleAffineGeometry for the distinction between an affine
+basis and a saturated lattice basis. The programs
+exampleGenericLatticeConvexHull3D.cpp and
+exampleGenericLatticeConvexHull4D.cpp illustrate hulls of different
+affine dimensions.
 
 <table>
 <tr><td>
@@ -614,65 +695,119 @@ class.
 
 
 
-You may also count the number of lattice points within the convex
-polytope spanned by the computed convex hull.
+@subsection dgtal_quickhull_generic_count Counting lattice points
 
-- GenericLatticeConvexHull::count() Returns the number of integer points
-  lying within the convex hull polytope.
+Since 2.2.1, the reduced hull and its counter use saturated lattice
+coordinates. The change of coordinates gives a bijection between
+the ambient integer points of the affine span and \f$\mathbb Z^r\f$.
+The resulting counts are exact within the supported integer range.
+Full-dimensional hulls use the ambient lattice directly.
 
-- GenericLatticeConvexHull::countInterior() Returns the number of
-  integer points lying within the interior of the convex hull polytope.
+Before 2.2.1, a reduced projection could change the lattice being
+counted. Even a projected dilation of 1 only implied that the
+supplied input points had integral projected coordinates.
 
-- GenericLatticeConvexHull::countBoundary() Returns the number of
-  integer points lying on the convex hull boundary of the polytope.
+- GenericLatticeConvexHull::count counts all integer points of the
+  closed hull.
+- GenericLatticeConvexHull::countInterior counts the integer points
+  in the relative interior for positive affine dimension.
+- GenericLatticeConvexHull::countBoundary counts the integer points
+  on the relative boundary for positive affine dimension.
+- GenericLatticeConvexHull::countUpTo returns the smaller of the
+  exact count and the supplied nonnegative limit.
 
-- GenericLatticeConvexHull::countUpTo Returns the
-  number of integer points within the polytope up to some maximum
-  number \a max. For instance, a d-dimensional simplex that contains
-  no integer points in its interior contains only d+1 points. If there
-  is more, you know that the simplex has a non empty interior.
+An empty hull contributes zero points. The rank-zero convention
+counts a singleton as one boundary point and zero interior points.
 
-@warning Counting results are valid only if
-GenericLatticeConvexHull::proj_dilation is equal to 1 (i.e. the affine
-basis for the projection was obtained through an unimodular
-transformation). Otherwise the result is greater or equal to the
-expected number.
+@subsection dgtal_quickhull_generic_ambient Exporting the hull in ambient coordinates
+
+GenericLatticeConvexHull::getAmbientHalfSpaces exports the
+inequalities of the hull directly in ambient coordinates.
+GenericLatticeConvexHull::makeAmbientPolytope builds the corresponding
+bounded lattice polytope. In reduced rank, the export lifts the
+relative facets and adds the equations of the affine span. Each
+equation is represented by two opposite closed inequalities.
+
+The triangle below is a rank-two hull in \f$\mathbb Z^4\f$.
+Its plane satisfies \f$x+z=2y\f$ and \f$w=7\f$.
+The hull contains four lattice points, including the midpoint
+\f$m=(1,1,1,7)\f$. The point \f$q=(0,1,0,7)\f$ is in the bounding
+box and violates the plane equation.
+
+@code{.cpp}
+#include <cassert>
+#include <vector>
+#include "DGtal/geometry/tools/GenericLatticeConvexHull.h"
+
+int main()
+{
+  using Hull = DGtal::GenericLatticeConvexHull<4>;
+  using Point = Hull::Point;
+  const std::vector<Point> triangle{
+    Point( 0, 0, 0, 7 ), Point( 2, 1, 0, 7 ), Point( 0, 1, 2, 7 )
+  };
+  Hull hull;
+  if ( ! hull.compute( triangle ) ) return 1;
+  assert( hull.count() == 4 );
+
+  const auto polytope = hull.makeAmbientPolytope();
+  assert( polytope.isInside( Point( 1, 1, 1, 7 ) ) );
+  assert( ! polytope.isInside( Point( 0, 1, 0, 7 ) ) );
+}
+@endcode
+
+@htmlonly
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 490 300"
+     style="max-width: 620px" role="img" aria-labelledby="qh-triangle-title qh-triangle-desc">
+  <title id="qh-triangle-title">Oblique view of a rank-two lattice triangle</title>
+  <desc id="qh-triangle-desc">The triangle contains its three vertices and the midpoint
+  of the edge opposite the origin. A point above the origin is in the bounding box
+  but outside the affine plane.</desc>
+  <defs>
+    <marker id="qh-axis-arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#536579"/>
+    </marker>
+  </defs>
+  <g stroke-linejoin="round">
+    <polygon points="205,220 355,175 209,100 59,145" fill="#eff3f8" stroke="#a9bacb"/>
+    <polygon points="205,220 355,175 59,145" fill="#b9e3de" stroke="#16776f" stroke-width="2"/>
+    <path d="M 205 220 L 205 130" stroke="#a64037" stroke-dasharray="4 4"/>
+    <circle cx="209" cy="100" r="3" fill="#687b8f"/>
+    <g fill="#16776f">
+      <circle cx="205" cy="220" r="4.5"/><circle cx="355" cy="175" r="4.5"/>
+      <circle cx="59" cy="145" r="4.5"/><circle cx="207" cy="160" r="4.5"/>
+    </g>
+    <circle cx="205" cy="130" r="5" fill="#a64037"/>
+  </g>
+  <g fill="#24364b" font-family="sans-serif" font-size="13">
+    <text x="202" y="242">o = (0, 0, 0)</text>
+    <text x="367" y="179">a = (2, 1, 0)</text>
+    <text x="21" y="131">b = (0, 1, 2)</text>
+    <text x="217" y="160">m = (1, 1, 1)</text>
+    <text x="218" y="126" fill="#a64037">q = (0, 1, 0)</text>
+    <text x="219" y="96">x + z = 2y</text>
+    <g stroke="#536579" stroke-width="1.5" marker-end="url(#qh-axis-arrow)">
+      <path d="M 415 255 L 448 265"/><path d="M 415 255 L 415 220"/>
+      <path d="M 415 255 L 383 258"/>
+    </g>
+    <text x="453" y="272">x</text><text x="412" y="212">y</text><text x="371" y="264">z</text>
+  </g>
+</svg>
+<figcaption>Projection onto the first three coordinates, followed by an
+oblique view. All points shown have fourth coordinate w = 7.
+The teal points are the four lattice points of the hull. The gray
+point is in the affine plane beyond the triangle. The red point q is
+in the bounding box but outside the affine plane.</figcaption>
+</figure>
+@endhtmlonly
 
 
 @section dgtal_quickhull_sec5 Further notes
 
-Since 2.0, the QuickHull and ConvexityHelper classes have been slightly improved:
-
-- The determination of the full dimensionality of input points is now
-  exact: it keeps a randomized initial approach to try to get an as
-  big as possible initial simplex, but if no simplex was found, it
-  uses \ref AffineGeometry to determine the exact affine dimension of the input.
-
-
-- ConvexityHelper handles a more general family of degenerated convex
-  hulls. ConvexityHelper::computeLatticePolytope and
-  Computelatticepolytope can now compute convex hulls of:
-
-  - 0D and 1D affine dimension in dD
-  - d-1D and dD affine dimension in dD
-
-  Before this version, only 2D affine dimension in 3D was possible.
-
-  @see ConvexityHelper::computeDegeneratedLatticePolytope, ConvexityHelper::computeDegeneratedConvexHullVertices
-
-- method ConvexHullCommonKernel::compute( const std::vector<
-  CoordinatePoint >& vpoints, const CombinatorialPlaneSimplex& simplex
-  ), whose aim is to compute a vector orthogonal to the affine space
-  spanned by a given d-simplex, uses now
-  AffineGeometry::orthogonalVector instead of cofactor computations
-  with SimpleMatrix.
-
-  This approach is quicker when the dimension d increases (with a
-  complexity upper bounded by \f$O(d^3)\f$), while keeping the same
-  running times as before in 2D and 3D.
-
-  For instance, in 6D, quickhull is almost twice faster than before.
-
+For timing protocols, arithmetic bounds and implementation choices see
+@ref moduleQuickHullDeveloper. Disable duplicate removal when the converted
+points are known to be distinct. Rounding rational inputs can create duplicates.
 */
-
-} //  namespace DGtal
+}

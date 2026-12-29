@@ -811,3 +811,51 @@ SCENARIO( "UnorderedSetByBlock< PointVector< 3, int64 > unit tests with 64 bits 
 
 //                                                                           //
 ///////////////////////////////////////////////////////////////////////////////
+// unit tests added to mimic correctly the behavior of erase for set data-structures.
+SCENARIO( "Block sets return the successor after erase and stay empty after a move",
+          "[unorderedsetbyblock]" )
+{
+  using Point = PointVector<2, int>;
+  using Set = UnorderedSetByBlock<Point, Splitter<Point, uint64_t>>;
+  static_assert( std::input_iterator<Set::iterator> );
+  static_assert( std::input_iterator<Set::const_iterator> );
+  static_assert( ! std::forward_iterator<Set::iterator> );
+  static_assert( ! std::forward_iterator<Set::const_iterator> );
+
+  Set points;
+  points.emplace( 0, 0 );
+  points.emplace( 2, 0 );
+  points.emplace( 4, 0 );
+  auto next = points.erase( points.find( Point( 2, 0 ) ) );
+  REQUIRE( next != points.end() );
+  CHECK( *next == Point( 4, 0 ) );
+  CHECK( points.erase( next ) == points.end() );
+  CHECK( points.size() == 1 );
+
+  points.emplace( 64, 0 );
+  points.emplace( 66, 0 );
+  const auto first = *points.begin();
+  const Point blockLast( first[0] + 2, 0 );
+  points.insert( blockLast );
+  auto followingBlock = points.cbegin();
+  ++followingBlock;
+  ++followingBlock;
+  REQUIRE( followingBlock != points.cend() );
+  const auto expected = *followingBlock;
+  next = points.erase( points.find( blockLast ) );
+  REQUIRE( next != points.end() );
+  CHECK( *next == expected );
+
+  const auto size = points.size();
+  Set moved( std::move( points ) );
+  CHECK( moved.size() == size );
+  CHECK( points.empty() );
+  CHECK( points.size() == 0 );
+  points.emplace( -1, 0 );
+  CHECK( points.size() == 1 );
+
+  points = std::move( moved );
+  CHECK( points.size() == size );
+  CHECK( moved.empty() );
+  CHECK( moved.size() == 0 );
+}

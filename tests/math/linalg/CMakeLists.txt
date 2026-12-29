@@ -1,6 +1,7 @@
 set(DGTAL_TESTS_SRC_MATH_LINALG
        testSimpleMatrix
-       testEigenDecomposition )
+       testEigenDecomposition
+       testIntegerMatrixFunctions )
 
     set(DGTAL_TESTS_SRC_MATH_LINALG "${DGTAL_TESTS_SRC_MATH_LINALG}"
     "testEigenSolver")

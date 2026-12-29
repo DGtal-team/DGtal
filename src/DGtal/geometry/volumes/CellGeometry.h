@@ -69,14 +69,25 @@ namespace DGtal
      boost::DefaultConstructible, boost::Assignable.
 
      @tparam TKSpace an arbitrary model of CCellularGridSpaceND.
+     @tparam TPointSet a default-constructible, copyable set of Khalimsky
+     coordinates. It provides begin/end for iteration, cbegin/cend for
+     inserting its range into another set, and clear, size, emplace, insert
+     (key and range), and count. Input iterators that yield points by value
+     suffice. The optional includes operation accelerates subset tests.
+     UnorderedSetByBlock is the default storage. LatticeSetByIntervals
+     instantiated with TKSpace::Space is also supported.
    */
-  template < typename TKSpace >
+  template < typename TKSpace,
+             typename TPointSet = UnorderedSetByBlock<
+               typename TKSpace::Point, Splitter<typename TKSpace::Point, uint64_t> > >
   class CellGeometry
   {
     BOOST_CONCEPT_ASSERT(( concepts::CCellularGridSpaceND< TKSpace > ));
 
   public:
-    typedef CellGeometry<TKSpace>           Self;
+    typedef CellGeometry<TKSpace, TPointSet> Self;
+    /// Storage for the cells, indexed by their Khalimsky coordinates.
+    using PointSet = TPointSet;
     typedef TKSpace                         KSpace;
     typedef typename KSpace::Integer        Integer;
     typedef typename KSpace::Point          Point;
@@ -387,9 +398,8 @@ namespace DGtal
 
     /// The cellular space for cells.
     KSpace myK;
-    /// The unordered set that stores cells.
-    UnorderedSetByBlock< Point,
-                         Splitter< Point, uint64_t> > myKPoints;
+    /// The set that stores Khalimsky coordinates.
+    PointSet myKPoints;
     /// The minimum cell dimension
     Dimension myMinCellDim;
     /// The maximal cell dimension
@@ -423,10 +433,10 @@ namespace DGtal
    * @param object the object of class 'CellGeometry' to write.
    * @return the output stream after the writing.
    */
-  template <typename TKSpace>
+  template <typename TKSpace, typename TPointSet>
   std::ostream&
   operator<< ( std::ostream & out,
-               const CellGeometry<TKSpace> & object );
+               const CellGeometry<TKSpace, TPointSet> & object );
 
   /// @}
 

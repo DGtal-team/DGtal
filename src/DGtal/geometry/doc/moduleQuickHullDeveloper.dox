@@ -1,0 +1,538 @@
+namespace DGtal {
+/**
+@page moduleQuickHullDeveloper QuickHull implementation and performance
+
+For the public API and algorithm selection see @ref moduleQuickHull.
+
+[TOC]
+
+@section qh_cone Updating the horizon and cone
+
+We tested several optimizations of the original DGtal QuickHull algorithm.
+The table shows which ones the current implementation uses by default
+and how developers can control them. Dimensions refer to the space in
+which QuickHull runs, including any extra lifting coordinate.
+
+| Optimization | 2D and 3D | 4D | 5D and above | Selection |
+|---|---|---|---|---|
+| @ref qh_t1 "T1. Cache facet heights" | On | On | On | Always active |
+| @ref qh_t2 "T2. Merge coplanar pieces by facet index" | On | On | On | Always active |
+| @ref qh_t3 "T3. Combine supporting planes" | On | On | On | Automatic with kernels providing `coneHalfSpace` |
+| @ref qh_t4 "T4. Link new facets by shared points in 3D" | 2D N/A, 3D off | N/A | N/A | Experimental only |
+| @ref qh_t5 "T5. Cache the furthest point" | Off | Off | Off | Experimental only |
+| @ref qh_filter "Filter adjacency candidates by incidence" | N/A | Off | On for 12 to 512 new facets | Constructor argument `minIncidenceFacets` |
+
+The labels T1 to T5 identify the changes introduced by the corresponding
+benchmark variants. See @ref qh_trials for measurements. Only the incidence
+filter has a runtime setting in QuickHull.
+
+@subsection qh_t1 T1. One height per encountered neighbor
+For an outside apex P, traverse the connected patch of positive and
+zero height facets. Record every edge of the adjacency graph crossing
+to a strictly negative facet. These ordered pairs encode the horizon.
+Reuse the visible list as a queue. The apex point index stamps each
+visited slot, including rejected neighbors. A point inserted in this
+batch cannot become exterior again. Recreate scratch storage after
+compaction or a new batch. Traversal costs one scan of the incident
+neighbor lists. Scratch memory scales with the highest facet index
+encountered, including deleted slots.
+
+@subsection qh_t2 T2. Combining coplanar pieces
+Two distinct horizon ridges in one new support plane span at least
+dimension d-1. Their old supporting face is therefore a facet in that
+plane and contains P in its affine hull. Its index uniquely identifies
+the tangent extension. Store the first replacement index there, union
+subsequent sorted ridge lists with its incidence list and attach each
+retained neighbor. This removes pairwise plane searches. Repeated unions
+still cost time proportional to the lists merged. Parallel supports
+with different offsets remain distinct. The on_set records construction
+incidences and can contain non-extreme points.
+
+@subsection qh_t3 T3. Constructing an oriented support
+Write the two affine heights as \f$f,g\f$, nonpositive inside, with
+\f$a=f(P)\geq0>b=g(P)\f$. The form
+\f[ h=a g-b f \f]
+vanishes on the common ridge and at P. Its coefficients in this
+combination are nonnegative, so the old hull lies inside. Combine the
+offset as well as the normal. For positive a this takes linear work in
+the dimension plus gcd reduction, avoiding a fresh determinant basis.
+For zero a reuse f. Built-in signed integers through 64 bits use widened
+products (128 bits where available, otherwise multiprecision). Reduce
+before checked narrowing. An unrepresentable result raises overflow_error
+in the kernel. Heights and other predicates still require independent
+range analysis. Custom kernels without coneHalfSpace use the geometric
+basis construction. An affinely dependent prefix can occur even on a
+valid ridge. Select independent witnesses before computing its plane.
+
+QuickHull checks at compile time whether the kernel provides
+`coneHalfSpace`. ConvexHullCommonKernel provides it.
+
+@subsection qh_t4 T4. Linking new facets in three dimensions
+
+Every new facet contains the apex. In 3D, two distinct new facets sharing
+another point share an edge. The prototype groups facets by this second
+point, then sorts and removes duplicate pairs because several collinear
+points can identify the same edge. The measured benefit depended on the
+input. This variant remains available in the benchmark only.
+
+@subsection qh_t5 T5. Caching the furthest point
+
+During redistribution the prototype records the first point attaining
+the maximum height for each facet. This saves a later scan but requires
+additional bookkeeping when addPoints changes the candidate sets.
+The measured gains were small and inconsistent. T5 remains experimental.
+The 3D benchmark also tests T4 and T5 together as T6.
+
+@subsection qh_filter Adjacency and incidence filtering
+New facets share P. Adjacency requires at least d-2 other shared indices.
+Count common incidences to reject impossible pairs before intersecting
+lists. Passing this test still requires affine rank d-2. In 4D seek
+a non-collinear triple. From 5D use affineSubset. The default filter
+covers cones of 12 through 512 facets in computational dimension at
+least five (including the extra lifted coordinate). The third constructor
+argument sets the lower threshold, with zero disabling filtering.
+Large cones bypass the bounded pair counters. See @ref dgtal_quickhull_incidence.
+
+The threshold applies separately to each cone. In 4D a positive threshold
+opts into filtering. Above 512 new facets the usual adjacency test runs
+regardless of the threshold. Disabling the filter preserves the rank test.
+
+@code{.cpp}
+// Given a kernel of type Kernel. The second argument is the trace level.
+DGtal::QuickHull<Kernel> automatic(kernel);
+DGtal::QuickHull<Kernel> disabled(kernel, 0, 0);
+DGtal::QuickHull<Kernel> wheneverApplicable(kernel, 0, 1);
+DGtal::QuickHull<Kernel> fromTwentyFacets(kernel, 0, 20);
+@endcode
+
+@section qh_trials Isolating the changes
+
+The paired prototype timings below include incidence filtering.
+Each column i/j reports the time for Ti divided by the time for Tj.
+A ratio above one favors Tj. T0 is the reference implementation.
+T1, T2 and T3 accumulate changes in order. T5 adds the maximum cache
+directly to T3. Production also avoids temporary tangent duplicates.
+
+| Input | 0/1 | 1/2 | 2/3 | 3/5 |
+|---|---:|---:|---:|---:|
+| 4D cloud 3000 | 1.07 | 1.04 | 1.46 | 1.02 |
+| 4D ball 5 | 1.16 | 1.04 | 1.32 | 0.99 |
+| 4D box 2 | 1.13 | 1.03 | 1.31 | 1.01 |
+| 5D cloud 500 | 1.10 | 1.21 | 1.34 | 0.96 |
+| 5D ball 3 | 1.13 | 1.09 | 1.47 | 0.99 |
+| 5D box 2 | 1.03 | 1.07 | 1.31 | 1.00 |
+| 6D cloud 80 | 1.04 | 1.28 | 1.27 | 1.01 |
+| 6D ball 2 | 1.08 | 1.08 | 1.75 | 0.96 |
+
+@section qh_intrinsic Generic hulls by affine dimension
+
+GenericLatticeConvexHull dispatches after the saturated projection.
+It shares LatticeConvexHullBySlices with ConvexityHelper, avoiding a
+circular dependency. In rank two, consecutive cycle vertices give the
+edges. Reverse each pair to match QuickHull's outward normal convention.
+Build the supporting inequalities on demand for counting or ambient
+export. In rank three a slice vertex need not be globally extreme.
+Run QuickHull once on all candidates. If the selector skips reduction,
+reuse the known simplex on the deduplicated input as before.
+
+For both optimized paths index just the final vertices and scan projected
+inputs until each has a representative. This preserves the first occurrence
+of each extreme point, with expected linear recovery time for native integer
+coordinates. Other integer models use an ordered map. All projected inputs
+remain available, including duplicates. Saturation preserves relative
+lattice counts even for an oblique affine span.
+
+The following experiment times the entire compute call, including rank
+detection, projection, facets and original indices. Counting and ambient
+export are excluded. Compare the previous generic implementation using
+direct QuickHull at every rank above one with intrinsic selection, keeping
+the same QuickHull kernel. Inputs are shuffled filled squares or cubes,
+embedded as integer affine graphs for reduced rank. Each entry is the
+median over seeds 17, 41 and 73 of seven calls after warm-up on one
+AMD EPYC 9V74 logical CPU with GCC 14.2 and C++20 at -O3. Speedup is the
+ratio of medians. These boxes favor line reduction. Projection and index
+recovery can account for much of the remaining cost in reduced rank.
+See benchmarkGenericRank.cpp.
+
+| Ambient | Rank | N | Before (ms) | After (ms) | Speedup |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 2 | 256 | 0.01589 | **0.002504** | 6.35x |
+| 3 | 2 | 256 | 0.02425 | **0.01204** | 2.01x |
+| 4 | 2 | 256 | 0.02563 | **0.01274** | 2.01x |
+| 2 | 2 | 25600 | 2.956 | **0.1779** | 16.62x |
+| 3 | 2 | 25600 | 4.126 | **1.567** | 2.63x |
+| 4 | 2 | 25600 | 4.338 | **1.651** | 2.63x |
+| 3 | 3 | 216 | 0.04333 | **0.02355** | 1.84x |
+| 4 | 3 | 216 | 0.05444 | **0.04019** | 1.35x |
+| 3 | 3 | 27000 | 4.881 | **0.4014** | 12.16x |
+| 4 | 3 | 27000 | 6.48 | **3.227** | 2.01x |
+
+@section dgtal_quickhull_cgal Comparing equivalent hull outputs with CGAL
+
+Each family has two log-log figures with matching scales within each dimension. Choose the first when only the extreme
+points are needed. Choose the second for a boundary with one facet per
+supporting hyperplane. Both measurements start from the original array,
+including conversion. Each builds a fresh hull. The facet time is a total,
+so do not add the vertex time to it. V and F are median counts supplied
+for context even in the vertex tables. Bold indicates the lowest median.
+
+@anchor dgtal_quickhull_cgal_direct
+@par Extreme vertices
+All implementations materialize the coordinates of the extreme points.
+Blue circles show direct QuickHull. Green triangles show ConvexityHelper
+with automatic selection in 2D and 3D. Above 3D it uses direct QuickHull
+on these inputs. Orange squares show CGAL 6.0.1. In 2D and 3D CGAL uses
+EPICK with convex_hull_2 and convex_hull_3. In 3D it traverses mesh
+vertices without merging triangles. QuickHull constructs adjacency
+internally even when callers only request vertices.
+
+@anchor dgtal_quickhull_cgal_boundary
+@par Geometric facets and adjacency
+In addition to the vertex array, all methods materialize vertex indices
+and neighboring facet indices for every facet. In 2D consecutive polygon
+vertices give edges and the two neighbors follow immediately. In 3D
+ConvexityHelper may reduce the input by slices before running QuickHull.
+Its indexed boundary API is ConvexityHelper::computeConvexHullFacets.
+DGtal supplies cyclic order in 3D. Above 3D the direct benchmark
+reads unordered incidences from the completed hull. The comparison requires unordered
+incidences only. It does not require exporting equations, constructing a
+half-edge mesh or enumerating every lower-dimensional face.
+
+@anchor dgtal_quickhull_cgal_geometry
+@par What the CGAL timings include
+In dimensions three through five the facet timer includes our C++
+postprocessing of CGAL output. Compute an integral equation per boundary
+simplex, divide by the common gcd and fix the sign. Use the complete
+equation as a key. Parallel opposite sides of a box have distinct offsets.
+Union vertex incidences within each group. Map simplicial neighbor links
+to group indices, discard internal links and remove repetitions. In 3D
+these links come from opposite halfedges. In 4D and 5D use neighbors
+of the infinite cells of Triangulation with Epick_d across faces containing
+the infinite vertex. This measures one implementation of merging.
+Its maps and allocations contribute to the reported time.
+
+In 4D and 5D even the vertex timer includes triangulation, boundary
+extraction and grouping incident support planes. Keep a point exactly
+when its incident normals span the ambient space, using GMP integers
+for the rank test. Only the facet run builds the merged adjacency lists.
+The fixed-width plane determinants in the benchmark assume the small
+coordinate bounds of the supplied data.
+
+@par Protocol and checks
+GCC 14.2, C++20, `-O3 -DNDEBUG -frounding-math`, one AMD EPYC 9V74
+logical CPU. Each point is the median over seeds 17, 41 and 73. Shading
+spans the three seed medians. Each seed uses one warm-up and seven
+timed calls per output. The two outputs alternate in order. Engine order rotates. Inputs are distinct and
+shuffled. Clouds sample uniformly without replacement in the integer
+box from -80 to 80 on each axis. Balls and boxes are filled and centered
+at the origin. Duplicate removal is disabled. Small differences can
+reflect timing noise, including occasional lower times for more output.
+
+Outside the timer the driver checks agreement between the two vertex
+lists and compares complete facet vertex sets and symmetric adjacency
+after canonical renumbering. All 147 inputs agreed between QuickHull and
+CGAL. Auto also agreed on the 78 inputs in dimensions two and three.
+
+@par Reading the results
+On the 3D box with 19683 points, automatic selection reduces the indexed
+boundary time by about a factor of 12 relative to direct QuickHull.
+Only six quadrilateral faces remain. On the ball with 113081 points
+the factor is about three. For the 5D cloud with 1000 points CGAL
+remains faster even after merging. The two curves represent independent
+end-to-end measurements. Subtracting their medians does not isolate the
+cost of merging, since extraction and filtering also differ.
+
+<!-- BEGIN HULL OUTPUT TABLES -->
+
+@subsection qh_cloud Uniform lattice clouds
+
+@subsubsection qh_cloud_v Extreme vertices
+
+@image html quickHull-cloud-v.png "Uniform lattice clouds. Extreme vertices" width=900px
+@image latex quickHull-cloud-v.png "Uniform lattice clouds. Extreme vertices" width=\textwidth
+
+| d | N | V | F | QuickHull (ms) | CGAL (ms) | Auto (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 100 | 13 | 13 | 0.017537 | 0.002484 | **0.001682** |
+| 2 | 500 | 14 | 14 | 0.029024 | 0.011958 | **0.005629** |
+| 2 | 2000 | 13 | 13 | 0.0596 | 0.07313 | **0.009114** |
+| 2 | 8000 | 7 | 7 | 0.32213 | 1.0596 | **0.02021** |
+| 2 | 20000 | 5 | 5 | 0.92829 | 2.615 | **0.043115** |
+| 3 | 100 | 30 | 56 | 0.14017 | **0.087692** | 0.12669 |
+| 3 | 500 | 61 | 113 | 0.33362 | **0.30694** | 0.33523 |
+| 3 | 2000 | 79 | 131 | 0.66818 | 0.83338 | **0.55355** |
+| 3 | 8000 | 81 | 111 | 1.2852 | 2.9003 | **0.67851** |
+| 3 | 20000 | 89 | 115 | 2.4989 | 7.9166 | **1.504** |
+| 4 | 100 | 51 | 245 | **1.1155** | 1.2064 | — |
+| 4 | 300 | 91 | 477 | **2.4072** | 3.6904 | — |
+| 4 | 1000 | 174 | 877 | **6.023** | 8.3808 | — |
+| 4 | 2000 | 227 | 1194 | **7.4463** | 16.018 | — |
+| 4 | 5000 | 325 | 1590 | **10.166** | 34.023 | — |
+| 5 | 40 | 36 | 422 | 2.3279 | **1.3205** | — |
+| 5 | 100 | 81 | 1218 | 7.3928 | **5.1465** | — |
+| 5 | 200 | 122 | 2060 | 17.828 | **13.844** | — |
+| 5 | 500 | 210 | 3742 | 35.077 | **25.963** | — |
+| 5 | 1000 | 309 | 6126 | 84.257 | **65.04** | — |
+
+@subsubsection qh_cloud_f Geometric facets and adjacency
+
+@image html quickHull-cloud-f.png "Uniform lattice clouds. Geometric facets and adjacency" width=900px
+@image latex quickHull-cloud-f.png "Uniform lattice clouds. Geometric facets and adjacency" width=\textwidth
+
+| d | N | V | F | QuickHull (ms) | CGAL (ms) | Auto (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 100 | 13 | 13 | 0.01995 | 0.003075 | **0.001903** |
+| 2 | 500 | 14 | 14 | 0.031577 | 0.01306 | **0.00622** |
+| 2 | 2000 | 13 | 13 | 0.058888 | 0.062373 | **0.009665** |
+| 2 | 8000 | 7 | 7 | 0.26881 | 1.0054 | **0.020551** |
+| 2 | 20000 | 5 | 5 | 1.0851 | 3.1603 | **0.043425** |
+| 3 | 100 | 30 | 56 | **0.15466** | 0.17576 | 0.17184 |
+| 3 | 500 | 61 | 113 | 0.39769 | 0.42596 | **0.3914** |
+| 3 | 2000 | 79 | 131 | 0.7398 | 1.0105 | **0.63265** |
+| 3 | 8000 | 81 | 111 | 1.2228 | 3.5489 | **0.79694** |
+| 3 | 20000 | 89 | 115 | 2.5539 | 8.2445 | **1.5937** |
+| 4 | 100 | 51 | 245 | **1.1886** | 1.4343 | — |
+| 4 | 300 | 91 | 477 | **2.4346** | 4.1357 | — |
+| 4 | 1000 | 174 | 877 | **6.2201** | 9.3948 | — |
+| 4 | 2000 | 227 | 1194 | **7.3169** | 17.451 | — |
+| 4 | 5000 | 325 | 1590 | **11.193** | 35.964 | — |
+| 5 | 40 | 36 | 422 | 2.3131 | **1.6361** | — |
+| 5 | 100 | 81 | 1218 | 7.8261 | **6.4273** | — |
+| 5 | 200 | 122 | 2060 | 17.078 | **15.46** | — |
+| 5 | 500 | 210 | 3742 | 33.891 | **29.754** | — |
+| 5 | 1000 | 309 | 6126 | 87.214 | **75.766** | — |
+
+@subsection qh_ball Filled lattice balls
+
+@subsubsection qh_ball_v Extreme vertices
+
+@image html quickHull-ball-v.png "Filled lattice balls. Extreme vertices" width=900px
+@image latex quickHull-ball-v.png "Filled lattice balls. Extreme vertices" width=\textwidth
+
+| d | N | V | F | QuickHull (ms) | CGAL (ms) | Auto (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 113 | 12 | 12 | 0.019169 | 0.002924 | **0.000701** |
+| 2 | 709 | 20 | 20 | 0.037927 | 0.015934 | **0.002624** |
+| 2 | 3853 | 36 | 36 | 0.15335 | 0.099759 | **0.010897** |
+| 2 | 20081 | 60 | 60 | 1.2631 | 1.2161 | **0.043775** |
+| 2 | 70681 | 92 | 92 | 5.0267 | 4.8785 | **0.15632** |
+| 3 | 123 | 30 | 56 | 0.13812 | **0.094151** | 0.11514 |
+| 3 | 925 | 78 | 92 | 0.55677 | 0.65754 | **0.36561** |
+| 3 | 7153 | 222 | 236 | 2.5528 | 4.2029 | **1.4338** |
+| 3 | 24405 | 438 | 620 | 6.5069 | 14.38 | **3.2973** |
+| 3 | 113081 | 870 | 1028 | 24.427 | 99.18 | **7.9121** |
+| 4 | 89 | 24 | 24 | **0.23058** | 0.73689 | — |
+| 4 | 425 | 104 | 128 | **2.3927** | 5.4659 | — |
+| 4 | 1281 | 216 | 328 | **6.6499** | 15.489 | — |
+| 4 | 3121 | 248 | 688 | **8.9964** | 26.923 | — |
+| 4 | 6577 | 504 | 584 | **18.889** | 53.634 | — |
+| 5 | 221 | 90 | 232 | **6.6478** | 10.396 | — |
+| 5 | 1343 | 410 | 1472 | **63.003** | 73.098 | — |
+| 5 | 5913 | 730 | 1272 | **230.62** | 291.07 | — |
+
+@subsubsection qh_ball_f Geometric facets and adjacency
+
+@image html quickHull-ball-f.png "Filled lattice balls. Geometric facets and adjacency" width=900px
+@image latex quickHull-ball-f.png "Filled lattice balls. Geometric facets and adjacency" width=\textwidth
+
+| d | N | V | F | QuickHull (ms) | CGAL (ms) | Auto (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 113 | 12 | 12 | 0.01955 | 0.003625 | **0.000891** |
+| 2 | 709 | 20 | 20 | 0.041652 | 0.017696 | **0.003275** |
+| 2 | 3853 | 36 | 36 | 0.17481 | 0.10074 | **0.011968** |
+| 2 | 20081 | 60 | 60 | 1.2673 | 1.2208 | **0.04659** |
+| 2 | 70681 | 92 | 92 | 4.9084 | 4.7359 | **0.16121** |
+| 3 | 123 | 30 | 56 | 0.16155 | 0.14188 | **0.12334** |
+| 3 | 925 | 78 | 92 | 0.62914 | 0.82174 | **0.44555** |
+| 3 | 7153 | 222 | 236 | 2.8265 | 4.6899 | **1.7146** |
+| 3 | 24405 | 438 | 620 | 7.0193 | 15.461 | **3.8613** |
+| 3 | 113081 | 870 | 1028 | 25.522 | 97.547 | **8.7533** |
+| 4 | 89 | 24 | 24 | **0.22688** | 0.9901 | — |
+| 4 | 425 | 104 | 128 | **2.304** | 6.0831 | — |
+| 4 | 1281 | 216 | 328 | **6.3766** | 16.185 | — |
+| 4 | 3121 | 248 | 688 | **8.6541** | 28.009 | — |
+| 4 | 6577 | 504 | 584 | **18.633** | 61.261 | — |
+| 5 | 221 | 90 | 232 | **6.9916** | 12.967 | — |
+| 5 | 1343 | 410 | 1472 | **64.277** | 84.621 | — |
+| 5 | 5913 | 730 | 1272 | **224.61** | 365.22 | — |
+
+@subsection qh_box Filled lattice boxes
+
+@subsubsection qh_box_v Extreme vertices
+
+@image html quickHull-box-v.png "Filled lattice boxes. Extreme vertices" width=900px
+@image latex quickHull-box-v.png "Filled lattice boxes. Extreme vertices" width=\textwidth
+
+| d | N | V | F | QuickHull (ms) | CGAL (ms) | Auto (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 289 | 4 | 4 | 0.018889 | 0.011227 | **0.001863** |
+| 2 | 3721 | 4 | 4 | 0.11088 | 0.24343 | **0.008964** |
+| 2 | 19881 | 4 | 4 | 1.0762 | 2.543 | **0.062013** |
+| 3 | 343 | 8 | 6 | 0.054672 | 0.12861 | **0.027391** |
+| 3 | 3375 | 8 | 6 | 0.25582 | 1.1045 | **0.036044** |
+| 3 | 19683 | 8 | 6 | 1.8081 | 6.8776 | **0.14581** |
+| 4 | 81 | 16 | 8 | **0.11985** | 0.46409 | — |
+| 4 | 625 | 16 | 8 | **0.32792** | 4.3445 | — |
+| 4 | 2401 | 16 | 8 | **0.70538** | 16.911 | — |
+| 5 | 243 | 32 | 10 | **1.8167** | 5.9117 | — |
+| 5 | 3125 | 32 | 10 | **4.6696** | 78.971 | — |
+
+@subsubsection qh_box_f Geometric facets and adjacency
+
+@image html quickHull-box-f.png "Filled lattice boxes. Geometric facets and adjacency" width=900px
+@image latex quickHull-box-f.png "Filled lattice boxes. Geometric facets and adjacency" width=\textwidth
+
+| d | N | V | F | QuickHull (ms) | CGAL (ms) | Auto (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 289 | 4 | 4 | 0.021172 | 0.011407 | **0.002013** |
+| 2 | 3721 | 4 | 4 | 0.10393 | 0.30701 | **0.009074** |
+| 2 | 19881 | 4 | 4 | 1.0187 | 2.4926 | **0.064987** |
+| 3 | 343 | 8 | 6 | 0.058888 | 0.13314 | **0.031217** |
+| 3 | 3375 | 8 | 6 | 0.24207 | 1.1497 | **0.040791** |
+| 3 | 19683 | 8 | 6 | 1.822 | 6.931 | **0.14824** |
+| 4 | 81 | 16 | 8 | **0.14738** | 0.63807 | — |
+| 4 | 625 | 16 | 8 | **0.3536** | 5.4885 | — |
+| 4 | 2401 | 16 | 8 | **0.75991** | 23.291 | — |
+| 5 | 243 | 32 | 10 | **1.8197** | 8.4214 | — |
+| 5 | 3125 | 32 | 10 | **4.6595** | 122.16 | — |
+
+<!-- END HULL OUTPUT TABLES -->
+
+The following helper experiments use separate inputs and timing protocols.
+The 3D mesh column below measures the original triangular CGAL mesh.
+
+@subsection dgtal_quickhull_cgal_planar Planar hull vertices with automatic selection
+
+For integer points in the plane, ConvexityHelper::computeConvexHullVertices
+uses Andrew's monotone chain algorithm \cite Andrew1979 . Let W be the smaller inclusive side length
+of the bounding box. For the signed 32-bit coordinates used here, when
+W is at most the input size and at most 1048576, the algorithm keeps
+only the two extremes of each occupied line in a directly indexed array.
+Otherwise it uses comparison sorting up to 64 points and radix sorting
+above that threshold. Already ordered inputs can skip sorting.
+
+The following fresh measurements include conversion from integer pairs
+and extraction of the extreme vertices. QuickHull receives distinct
+points with duplicate removal disabled. CGAL 6.0.1 uses EPICK.
+All three vertex sets agree on all 27 inputs. Each row reports the
+median across seeds 17, 41 and 73 of seven timed calls per seed after
+warm-up, rotating the execution order on one AMD EPYC 9V74 logical core.
+The compiler was GCC 14.2 with C++20, `-O3 -DNDEBUG -frounding-math`
+and `-DCGAL_DISABLE_GMP=1`. The fastest median in each row is bold.
+
+| Input | N | QuickHull | Auto | CGAL |
+| --- | --- | --- | --- | --- |
+| ball | 197 | 0.025738 | **0.001712** | 0.005128 |
+| ball | 3209 | 0.20438 | **0.009384** | 0.12766 |
+| ball | 20081 | 1.1474 | **0.045558** | 1.1516 |
+| ball | 80381 | 4.5206 | **0.18183** | 4.9915 |
+| box | 19881 | 0.76602 | **0.044026** | 2.1637 |
+| cloud | 128 | 0.01979 | **0.002294** | 0.003555 |
+| cloud | 2000 | 0.075523 | **0.010626** | 0.11329 |
+| cloud | 20000 | 0.69307 | **0.044497** | 2.1579 |
+| wide | 20000 | 0.88079 | **0.62369** | 1.3203 |
+
+@subsection dgtal_quickhull_spatial_times Automatic selection on 3D solids, surfaces and clouds
+
+Times in milliseconds use the median of three per-seed medians (seeds
+17, 41 and 73, one warm-up and five timed calls in rotating order).
+Inputs are distinct, shuffled and already in each library's native
+point format. Duplicate removal is disabled. The machine and compiler
+flags match the new planar comparison above. Input conversion, generation
+and validation are outside the timings.
+
+Direct QuickHull and sorted xy slices followed by QuickHull return
+vertices. Auto calls ConvexityHelper::computeConvexHullVertices.
+The bold entry is the fastest of these three vertex paths.
+The last two columns measure distinct outputs. Polytope calls
+ConvexityHelper::computeLatticePolytope without extra Minkowski constraints.
+CGAL 6.0.1 builds a triangular Surface_mesh with convex_hull_3 and EPICK.
+Its mesh vertices are extracted after timing. The vertex sets agree
+on all inputs. Each polytope was checked to contain those vertices.
+The column K gives the median number of points passed to the final hull.
+
+| Input | N | Direct | Slices | Auto | Polytope | Mesh | K |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ball | 33 | **0.02658** | 0.029024 | 0.0266 | 0.025969 | 0.022023 | 33 |
+| ball | 24405 | 5.1236 | 2.5344 | **2.1638** | 2.0734 | 12.605 | 702 |
+| ball | 267761 | 47.791 | 15.245 | **9.2373** | 8.5747 | 197.86 | 2766 |
+| box | 19683 | 1.4629 | 0.41254 | **0.10844** | 0.095293 | 5.6976 | 108 |
+| box | 132651 | 11.328 | 3.3975 | **0.47864** | 0.45984 | 55.61 | 204 |
+| cloud | 20000 | 1.9186 | 1.4009 | **1.3023** | 1.3158 | 6.5693 | 2621 |
+| shell | 3926 | 2.753 | 2.1529 | **2.0878** | 1.969 | 3.6087 | 702 |
+| shell | 19322 | 11.825 | **8.677** | 8.718 | 8.2616 | 24.094 | 2766 |
+| shell | 51734 | 36.205 | 19.273 | **18.175** | 18.824 | 66.891 | 6062 |
+| boxSurface | 38402 | 3.6789 | 0.78631 | **0.37988** | 0.33142 | 16.508 | 324 |
+
+@subsection qh_legacy Historical comparison with Convex_hull_d
+
+These archived milliseconds predate the cone changes. The 4D and 5D
+rows use CGAL Convex_hull_d with Homogeneous_d and Gmpz. They are
+excluded from the plots because the kernel and algorithm differ.
+
+The times include point conversion and hull construction. The facet
+counts refer to DGtal's geometric facets and CGAL's boundary simplices,
+respectively. Across all 33 paired runs, the primitive supporting
+hyperplanes agree and the CGAL boundary contains every DGtal hull
+vertex. The numbers in dimensions 4 and 5 apply to the historical CGAL
+interface and its multiprecision kernel.
+
+| Input | Points | DGtal QuickHull | CGAL total | DGtal facets | CGAL simplices |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2D Lattice ball | 20,081 | **1.100** | 1.110 | 60 | 60 |
+| 2D Uniform cloud | 20,000 | **0.843** | 2.162 | 5 | 5 |
+| 3D Lattice ball | 24,405 | **6.506** | 12.504 | 620 | 872 |
+| 3D Uniform cloud | 20,000 | **2.709** | 6.164 | 115 | 174 |
+| 3D Filled box | 19,683 | **1.505** | 5.713 | 6 | 12 |
+| 4D Lattice ball | 3,121 | **18.502** | 1242.400 | 688 | 2740 |
+| 4D Uniform cloud | 2,000 | **9.930** | 437.935 | 1194 | 1344 |
+| 4D Filled box | 625 | **0.684** | 538.461 | 8 | 694 |
+| 5D Lattice ball | 221 | **14.048** | 414.927 | 232 | 2294 |
+| 5D Uniform cloud | 500 | **80.386** | 1179.480 | 3742 | 3742 |
+| 5D Filled box | 243 | **3.724** | 1061.740 | 10 | 1590 |
+
+
+@subsection dgtal_quickhull_incidence Effect of the optional QuickHull incidence filter
+
+This historical experiment predates the cone changes. It compares unfiltered pair traversal with
+the optional filter enabled for 12 to 512 new facets. All new facets
+contain the inserted point. Two adjacent facets must share at least
+d-2 additional point indices. Counting incidences skips many list
+intersections while preserving the subsequent rank tests.
+
+Times cover input preparation through vertex extraction. Each entry
+is the median over three seeds of three timed calls per seed. The
+speedup is the median of paired time ratios. Vertex sets, supporting
+planes, adjacency graphs and rank-test counts agreed across settings.
+The clouds use coordinates in [-80,80] in 4D and 5D and [-16,16] in
+6D. Cloud sizes count draws before duplicate removal. These experiments
+use their own inputs and timing protocol. CGAL was not timed in this series.
+
+| Dimension | Input | Unfiltered (ms) | Filter (ms) | Paired speedup |
+| ---: | --- | ---: | ---: | ---: |
+| 4 | Cloud, draws 300 | **2.76584** | 2.86589 | 1.04x |
+| 4 | Cloud, draws 3000 | 11.53710 | **10.94370** | 1.01x |
+| 4 | Cloud, draws 12000 | **24.07540** | 24.34730 | 1.02x |
+| 4 | Ball, radius 2 | **0.52793** | 0.56576 | 0.95x |
+| 4 | Ball, radius 5 | **17.12260** | 18.30440 | 0.98x |
+| 4 | Ball, radius 8 | **99.96880** | 103.14600 | 1.00x |
+| 4 | Box, half-width 2 | 0.66155 | **0.66121** | 1.01x |
+| 4 | Box, half-width 5 | **2.52865** | 2.63413 | 1.02x |
+| 5 | Cloud, draws 200 | 42.91000 | **27.10570** | 1.58x |
+| 5 | Cloud, draws 1000 | 178.28000 | **100.06200** | 1.66x |
+| 5 | Cloud, draws 4000 | 414.68200 | **270.39700** | 1.68x |
+| 5 | Ball, radius 2 | **14.42520** | 14.96500 | 0.97x |
+| 5 | Ball, radius 3 | 152.69400 | **146.08900** | 1.04x |
+| 5 | Ball, radius 4 | 608.20200 | **593.45600** | 1.11x |
+| 5 | Box, half-width 1 | 5.09016 | **3.47991** | 1.04x |
+| 5 | Box, half-width 2 | **9.15101** | 10.98630 | 1.03x |
+| 6 | Cloud, draws 80 | 143.68400 | **63.19120** | 2.27x |
+| 6 | Cloud, draws 200 | 654.71000 | **358.21900** | 1.79x |
+| 6 | Ball, radius 2 | 274.06000 | **250.74000** | 1.09x |
+
+The largest gains occur on the tested 5D and 6D clouds. Gains on balls
+are smaller. The 4D results are close enough that the extra counting
+can outweigh the saved intersections. See `benchmarkIncidence.cpp`.
+
+*/
+}

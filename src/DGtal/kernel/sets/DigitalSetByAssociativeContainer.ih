@@ -245,6 +245,15 @@ DGtal::DigitalSetByAssociativeContainer<Domain, Container>::erase( Iterator it )
   mySet.erase( it );
 }
 
+template <typename Domain, typename Container>
+inline
+void
+DGtal::DigitalSetByAssociativeContainer<Domain, Container>::erase( Iterator first, Iterator last )
+{
+  mySet.erase( first, last );
+}
+
+
 /**
  * Clears the set.
  * @post this set is empty.
@@ -350,17 +359,20 @@ inline
 DGtal::DigitalSetByAssociativeContainer<Domain, Container> &
 DGtal::DigitalSetByAssociativeContainer<Domain, Container>::operator+=( const DigitalSetByAssociativeContainer<Domain, Container> & aSet )
 {
-  if ( this != &aSet )
-  {
-    Iterator it_dst = end();
-    for ( ConstIterator it_src = aSet.begin();
-         it_src != aSet.end();
-         ++it_src )
+  if ( this == &aSet ) return *this;
+  if constexpr ( requires { mySet.axis(); mySet.add( aSet.mySet ); } )
     {
-      // Use hint it_dst to go faster.
-      it_dst = mySet.insert( it_dst, *it_src );
+      if ( mySet.axis() == aSet.mySet.axis() ) mySet.add( aSet.mySet );
+      else mySet.insert( aSet.begin(), aSet.end() );
     }
-  }
+  else if constexpr ( requires( Iterator hint, const Point& p )
+                      { { mySet.insert( hint, p ) } -> std::convertible_to<Iterator>; } )
+    {
+      Iterator hint = end();
+      for ( const auto& p : aSet ) hint = mySet.insert( hint, p );
+    }
+  else
+    mySet.insert( aSet.begin(), aSet.end() );
   return *this;
 }
 
@@ -408,6 +420,12 @@ void
 DGtal::DigitalSetByAssociativeContainer<Domain, Container>::assignFromComplement
 ( const DigitalSetByAssociativeContainer<Domain, Container> & other_set )
 {
+  if ( this == &other_set )
+    {
+      const Self original( other_set );
+      assignFromComplement( original );
+      return;
+    }
   clear();
   typename Domain::ConstIterator itPoint = domain().begin();
   typename Domain::ConstIterator itEnd = domain().end();

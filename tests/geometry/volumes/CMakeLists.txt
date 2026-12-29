@@ -9,7 +9,9 @@ set(DGTAL_TESTS_VOLUMES_SRC
   testBoundedRationalPolytope
   testCellGeometry
   testDigitalConvexity
+  testHullFacetSelection
   testPConvexity
+  testTriangleCellStar
   testConvexityHelper
   testFullConvexity
   testEhrhartPolynomial

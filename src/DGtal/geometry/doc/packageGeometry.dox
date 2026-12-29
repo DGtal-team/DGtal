@@ -94,7 +94,7 @@ of arbitrary dimension, by the means of separable and incremental distance trans
   - \subpage moduleHull2D (Tristan Roussillon, Bertrand Kerautret)
   - \subpage moduleAffineGeometry (Jacques-Olivier Lachaud)
   - \subpage moduleQuickHull (Jacques-Olivier Lachaud)
-
+  - \subpage moduleQuickHullDeveloper (Jacques-Olivier Lachaud)
 
 @b Package @b Concepts @b Overview
 

@@ -31,6 +31,10 @@
 #include <iostream>
 #include <vector>
 #include <algorithm>
+#include <set>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/SpaceND.h"
 #include "DGtal/geometry/volumes/BoundedRationalPolytope.h"
@@ -240,5 +244,150 @@ SCENARIO( "BoundedRationalPolytope< Z3 > unit tests", "[rational_polytope][3d]" 
   }
 }
 
-//                                                                           //
-///////////////////////////////////////////////////////////////////////////////
+SCENARIO( "Rational polytope sections agree with pointwise half-space tests",
+          "[rational_polytope][sections]" )
+{
+  using Space = SpaceND<2, int>;
+  using Point = Space::Point;
+  using Polytope = BoundedRationalPolytope<Space>;
+  using Counter = BoundedLatticePolytopeCounter<Space, Polytope>;
+
+  std::vector<Polytope::HalfSpace> halfSpaces {
+    { Point( 1, 0 ), 5 }, { Point( 1, 0 ), 7 },
+    { Point( 1, 1 ), 3 }, { Point( 1, 1 ), 4 }
+  };
+  Polytope p( 2, Polytope::Domain( Point( -9, -5 ), Point( 7, 7 ) ),
+              halfSpaces.begin(), halfSpaces.end(), false, true );
+  REQUIRE( p.getA().size() == 5 );
+  REQUIRE( p.getI().size() == p.getA().size() );
+  CHECK( p.getLatticeDomain().lowerBound() == Point( -4, -2 ) );
+  CHECK( p.getLatticeDomain().upperBound() == Point( 2, 3 ) );
+
+  // The cut x < 2 excludes its supporting line from membership. A weaker
+  // cut and an equal weak cut must both preserve that exclusion.
+  p.cut( Point( 1, 0 ), 4, false );
+  p.cut( Point( 1, 0 ), 6, true );
+  p.cut( Point( 1, 0 ), 4, true );
+  p.cut( Point( -1, 1 ), 2, false );
+  CHECK_FALSE( p.isDomainPointInside( Point( 2, -2 ) ) );
+  CHECK( p.isBoundary( Point( 2, -2 ) ) );
+
+  std::vector<Point> members, interior, boundary, clipped;
+  const Point queryLo( -3, -1 );
+  const Point queryHi( 2, 0 );
+  for ( int y = -5; y <= 5; ++y )
+    for ( int x = -6; x <= 6; ++x )
+      {
+        const Point point( x, y );
+        if ( p.isInside( point ) )
+          {
+            members.push_back( point );
+            if ( queryLo.isLower( point ) && point.isLower( queryHi ) )
+              clipped.push_back( point );
+          }
+        if ( p.isInterior( point ) ) interior.push_back( point );
+        if ( p.isBoundary( point ) ) boundary.push_back( point );
+      }
+  REQUIRE_FALSE( members.empty() );
+  REQUIRE_FALSE( interior.empty() );
+  REQUIRE_FALSE( boundary.empty() );
+  const Counter counter( p );
+  for ( Dimension axis = 0; axis < 2; ++axis )
+    {
+      CHECK( counter.countAlongAxis( axis ) == members.size() );
+      CHECK( counter.countInteriorAlongAxis( axis ) == interior.size() );
+      CHECK( counter.countBoundaryAlongAxis( axis ) == boundary.size() );
+    }
+  auto sortedMembers = members;
+  std::sort( sortedMembers.begin(), sortedMembers.end() );
+  for ( Dimension axis = 0; axis < 2; ++axis )
+    {
+      const auto packed = p.getLatticeSet( axis );
+      CHECK( packed.axis() == axis );
+      CHECK( packed.size() == members.size() );
+      auto unpacked = packed.toPointRange();
+      std::sort( unpacked.begin(), unpacked.end() );
+      CHECK( unpacked == sortedMembers );
+      for ( const auto& [key, row] : packed.data() )
+        {
+          CHECK( key[axis] == 0 );
+          CHECK( row.data().size() == 1 );
+        }
+    }
+  CHECK( p.getLatticeSet().axis() == 0 );
+  CHECK_THROWS_AS( p.getLatticeSet( 2 ), std::invalid_argument );
+
+  CHECK( p.count() == members.size() );
+  CHECK( p.countInterior() == interior.size() );
+  CHECK( p.countBoundary() == boundary.size() );
+  CHECK( p.countWithin( queryLo, queryHi ) == clipped.size() );
+  CHECK( p.countWithin( Point( 8, 8 ), Point( 9, 9 ) ) == 0 );
+  CHECK( p.countWithin( queryHi, queryLo ) == 0 );
+  CHECK( p.countUpTo( 0 ) == 0 );
+  CHECK( p.countUpTo( members.size() - 1 ) == members.size() - 1 );
+  CHECK( p.countUpTo( members.size() + 1 ) == members.size() );
+
+  std::vector<Point> points;
+  p.getPoints( points );
+  CHECK( points == members );
+  p.getInteriorPoints( points );
+  CHECK( points == interior );
+  p.getBoundaryPoints( points );
+  CHECK( points == boundary );
+  std::set<Point> inserted;
+  p.insertPoints( inserted );
+  CHECK( inserted == std::set<Point>( members.begin(), members.end() ) );
+}
+
+SCENARIO( "Rational bounding intervals may contain no lattice points",
+          "[rational_polytope][sections]" )
+{
+  using Space = SpaceND<2, int>;
+  using Point = Space::Point;
+  using Polytope = BoundedRationalPolytope<Space>;
+  const std::vector<Polytope::HalfSpace> halfSpaces;
+  for ( const int numerator : { -1, 1 } )
+    {
+      CAPTURE( numerator );
+      const Polytope p( 2, Polytope::Domain( Point( numerator, -4 ),
+                                             Point( numerator, 4 ) ),
+                        halfSpaces.begin(), halfSpaces.end() );
+      REQUIRE( p.isValid() );
+      CHECK( p.getLatticeDomain().isEmpty() );
+      CHECK( p.getLatticeSet().empty() );
+      const auto packed = p.getLatticeSet( 1 );
+      CHECK( packed.empty() );
+      CHECK( packed.axis() == 1 );
+      CHECK( p.count() == 0 );
+      CHECK( p.countInterior() == 0 );
+      CHECK( p.countBoundary() == 0 );
+      CHECK( p.countWithin( Point( -2, -2 ), Point( 2, 2 ) ) == 0 );
+      CHECK( p.countUpTo( 1 ) == 0 );
+      std::vector<Point> points { Point::zero };
+      p.getPoints( points );
+      CHECK( points.empty() );
+      p.getInteriorPoints( points );
+      CHECK( points.empty() );
+      p.getBoundaryPoints( points );
+      CHECK( points.empty() );
+    }
+}
+
+
+SCENARIO( "Rational boundary and capped counts fit when the bulk count overflows",
+          "[rational_polytope][sections]" )
+{
+  if constexpr ( std::numeric_limits<std::size_t>::digits == 64 )
+    {
+      using Space = SpaceND<2, std::int64_t>;
+      using Point = Space::Point;
+      using Polytope = BoundedRationalPolytope<Space>;
+      const std::int64_t right = std::numeric_limits<std::int64_t>::max() - 1;
+      const std::vector<Polytope::HalfSpace> halfSpaces;
+      const Polytope p( 2, Polytope::Domain( Point( 0, 0 ), Point( right, 6 ) ),
+                        halfSpaces.begin(), halfSpaces.end() );
+      CHECK_THROWS_AS( p.count(), std::overflow_error );
+      CHECK( p.countUpTo( 17 ) == 17 );
+      CHECK( p.countBoundary() == (std::uint64_t{1} << 63) + 4 );
+    }
+}

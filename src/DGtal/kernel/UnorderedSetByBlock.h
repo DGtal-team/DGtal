@@ -22,11 +22,14 @@
  *
  * @date 2020/04/24
  *
+ * Header file for class UnorderedSetByBlock.
  */
 #ifndef UNORDEREDSETBYBLOCK_HPP
 #define UNORDEREDSETBYBLOCK_HPP
 
+#include <iterator>
 #include <unordered_map>
+#include <vector>
 #include <boost/iterator/iterator_facade.hpp>
 #include <climits>
 #include "DGtal/base/Common.h"
@@ -73,6 +76,9 @@ namespace DGtal
     BOOST_CONCEPT_ASSERT(( concepts::CBoundedNumber< Word > ));
     BOOST_CONCEPT_ASSERT(( concepts::CUnsignedNumber< Word > ));
 
+    /// Coordinate packed into a word by the standard splitter.
+    static constexpr Dimension packingAxis = 0;
+
     /// Splits an element \a e into a pair grouping its block
     /// coordinates and its bit within this block.
     ///
@@ -85,8 +91,8 @@ namespace DGtal
     split( Element e )
     {
       auto block_coords =
-        ( e[ 0 ] & static_cast<Coordinate>( sizeof( Word ) * CHAR_BIT - 1 ) );
-      e[ 0 ] -= block_coords;
+        ( e[ packingAxis ] & static_cast<Coordinate>( sizeof( Word ) * CHAR_BIT - 1 ) );
+      e[ packingAxis ] -= block_coords;
       return { e, block_coords };
     }
 
@@ -100,7 +106,7 @@ namespace DGtal
     Element
     join( Element e, Coordinate x )
     {
-      e[ 0 ] |= x;
+      e[ packingAxis ] |= x;
       return e;
     }
 
@@ -115,7 +121,7 @@ namespace DGtal
     join( const std::pair< Element, Coordinate >& p )
     {
       Element ge = p.first;
-      ge[ 0 ] |= p.second;
+      ge[ packingAxis ] |= p.second;
       return ge;
     }
   };
@@ -196,13 +202,17 @@ namespace DGtal
   public:
     // ---------------------- iterators --------------------------------
 
-    /// Read iterator on set elements. Model of ForwardIterator.
+    /// Models std::input_iterator (C++20) and reconstructs keys by value.
+    /// @note Keys have no stable address. Changing a block's mask invalidates
+    /// iterators positioned in that block. Rehashing invalidates all iterators.
     struct const_iterator
       : public boost::iterator_facade< const_iterator, Key const,
                                        boost::forward_traversal_tag,
                                        Key const >
     {
       friend struct UnorderedSetByBlock< Key, TSplitter, Hash, KeyEqual >;
+      using iterator_concept = std::input_iterator_tag;
+
       /// Default constructor
       const_iterator() : collection( nullptr ), it(),
                          bit( static_cast<Coordinate>(0) ),
@@ -311,13 +321,17 @@ namespace DGtal
 
     };
 
-    /// Read-write iterator on set elements. Model of ForwardIterator.
+    /// Models std::input_iterator (C++20) and reconstructs keys by value.
+    /// @note Keys have no stable address. Changing a block's mask invalidates
+    /// iterators positioned in that block. Rehashing invalidates all iterators.
     struct iterator
       : public boost::iterator_facade< iterator, Key const,
                                        boost::forward_traversal_tag,
                                        Key const >
     {
       friend struct UnorderedSetByBlock< Key, TSplitter, Hash, KeyEqual >;
+      using iterator_concept = std::input_iterator_tag;
+
       /// Default constructor
       iterator() : collection( nullptr ), it(),
                    bit( static_cast<Coordinate>(0) ),
@@ -496,8 +510,10 @@ namespace DGtal
     UnorderedSetByBlock( Self&& other )
       : my_splitter( std::move( other.my_splitter ) ),
         my_elements( std::move( other.my_elements ) ),
-        my_size( std::move( other.my_size ) )
-    {}
+        my_size( other.my_size )
+    {
+      other.clear();
+    }
 
     /// Assignment
     /// @param other the object to clone
@@ -517,9 +533,13 @@ namespace DGtal
     /// @return a reference to this
     Self& operator=( Self&& other )
     {
-      my_splitter = std::move( other.my_splitter );
-      my_elements = std::move( other.my_elements );
-      my_size     = std::move( other.my_size );
+      if ( this != &other )
+        {
+          my_splitter = std::move( other.my_splitter );
+          my_elements = std::move( other.my_elements );
+          my_size     = other.my_size;
+          other.clear();
+        }
       return *this;
     }
 
@@ -581,6 +601,27 @@ namespace DGtal
     /// @return the number of blocks stored in the container.
     size_type blocks() const noexcept { return my_elements.size(); }
 
+    /// Reconstructs the keys at the lowest and highest occupied bit of
+    /// each block. A singleton block contributes a single key. The output
+    /// follows block traversal order, with the low bit first within a block.
+    /// @return The extreme keys in bit order, in O(blocks()) time.
+    /// With DGtal::Splitter these are axial extrema of the occupied points
+    /// in each block. Distinct blocks on the same line are processed separately.
+    std::vector<Key> blockBitExtrema() const
+    {
+      std::vector<Key> extrema;
+      extrema.reserve( blocks() );
+      for ( const auto& [key, word] : my_elements )
+        {
+          const auto lo = Bits::leastSignificantBit( word );
+          const auto hi = Bits::mostSignificantBit( word );
+          extrema.push_back( my_splitter.join( key, static_cast<Coordinate>( lo ) ) );
+          if ( lo != hi )
+            extrema.push_back( my_splitter.join( key, static_cast<Coordinate>( hi ) ) );
+        }
+      return extrema;
+    }
+
     /// @note Specific to this data structure.
     /// @return an evaluation of the memory usage of this data structure.
     size_type memory_usage() const noexcept
@@ -629,10 +670,9 @@ namespace DGtal
     ///
     /// @param other the other set to exchange with.
     ///
-    /// @note All iterators and references remain valid. The
-    /// past-the-end iterator is invalidated. The Hash and KeyEqual
-    /// objects must be Swappable, and they are exchanged using
-    /// unqualified calls to non-member swap.
+    /// @note Iterators from both sets are invalidated because they refer
+    /// to their original container. The Hash and KeyEqual objects must
+    /// be Swappable.
     void swap( Self& other ) noexcept
     {
       std::swap( my_splitter, other.my_splitter );
@@ -739,9 +779,7 @@ namespace DGtal
     /// @param pos a valid iterator in this data structure
     /// @return the iterator following the last removed element.
     ///
-    /// @note References and iterators to the erased elements are
-    /// invalidated. Other iterators and references are not
-    /// invalidated.
+    /// @note Iterators positioned in a modified block are invalidated.
     ///
     /// @pre The iterator pos must be valid and dereferenceable. Thus
     /// the end() iterator (which is valid, but is not
@@ -754,11 +792,16 @@ namespace DGtal
               != static_cast<Word>(0) );
       my_size -= 1;
       Word & w = const_cast< Word& >( pos.it->second );
-      if ( ( w &= ~( static_cast<Word>(1) << pos.bit ) )
-           == static_cast<Word>(0) )
-        return iterator( *this, my_elements.erase( pos.it ) );
-      else
-        return iterator( *this, my_elements.erase( pos.it, pos.it ), pos.bit );
+      const Word erasedBit = static_cast<Word>(1) << pos.bit;
+      w &= ~erasedBit;
+      if ( w == 0 ) return iterator( *this, my_elements.erase( pos.it ) );
+
+      auto block = my_elements.erase( pos.it, pos.it );
+      // In the current block, only bits above the erased position can follow it.
+      const Word remaining = w & ~( erasedBit - static_cast<Word>(1) );
+      if ( remaining == 0 ) return iterator( *this, ++block );
+      const auto bit = static_cast<Coordinate>( Bits::leastSignificantBit( remaining ) );
+      return iterator( *this, block, bit );
     }
 
     /// Removes the elements in the range [first; last), which must be
@@ -772,9 +815,7 @@ namespace DGtal
     ///
     /// @return the iterator following the last removed element.
     ///
-    /// @note References and iterators to the erased elements are
-    /// invalidated. Other iterators and references are not
-    /// invalidated.
+    /// @note Iterators positioned in a modified block are invalidated.
     ///
     iterator erase( const_iterator first, const_iterator last ) noexcept
     {
@@ -838,9 +879,7 @@ namespace DGtal
     /// @param key the value to erase from the set
     /// @return the number of value removed from the set (either 0 or 1 ).
     ///
-    /// @note References and iterators to the erased elements are
-    /// invalidated. Other iterators and references are not
-    /// invalidated.
+    /// @note Iterators positioned in a modified block are invalidated.
     size_type erase( const key_type& key )
     {
       auto it = find( key );

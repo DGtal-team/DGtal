@@ -749,7 +749,7 @@ SCENARIO( "DigitalConvexity< Z3 > envelope", "[envelope][3d]" )
             for ( int i = 0; i < n; i++ )
               S.insert( Point( rand() % 10, rand() % 10, rand() % 10 ) );
             std::vector< Point > X( S.cbegin(), S.cend() );
-            auto Z = dconv.envelope( X );
+            auto Z = dconv.envelope( X, DConvexity::EnvelopeAlgorithm::DIRECT );
             CAPTURE( X );
             CAPTURE( dconv.depthLastEnvelope() );
             REQUIRE( dconv.isFullyConvex( Z ) );
@@ -781,7 +781,7 @@ SCENARIO( "DigitalConvexity< Z3 > envelope", "[envelope][3d]" )
             for ( int i = 0; i < n; i++ )
               S.insert( Point( rand() % 10, rand() % 10, rand() % 10 ) );
             std::vector< Point > X( S.cbegin(), S.cend() );
-            auto Z = dconv.envelope( X );
+            auto Z = dconv.envelope( X, DConvexity::EnvelopeAlgorithm::LATTICE_SET );
             CAPTURE( dconv.depthLastEnvelope() );
             REQUIRE( dconv.isFullyConvex( Z ) );
           }
@@ -1240,4 +1240,114 @@ SCENARIO( "DigitalConvexity< Z3 > envelope bug", "[envelope][3d]" )
       REQUIRE( dconv.isFullyConvex( Z ) );
     }
   }
+}
+
+SCENARIO( "DigitalConvexity reuses packed row extrema", "[digital_convexity][envelope][2d]" )
+{
+  using KSpace = KhalimskySpaceND<2, int>;
+  using DConvexity = DigitalConvexity<KSpace>;
+  using Point = KSpace::Point;
+  using Points = DConvexity::PointRange;
+  const DConvexity dconv( Point( -16, -16 ), Point( 16, 16 ) );
+  const Points filled{ {-2,0}, {-1,0}, {0,0}, {0,1}, {1,0}, {2,0} };
+  const Points withHole{ {-2,0}, {-1,0}, {0,1}, {1,0}, {2,0} };
+
+  for ( Dimension axis = 0; axis < 2; ++axis )
+    {
+      CAPTURE( axis );
+      const auto packed = dconv.toLatticeSet( filled, axis );
+      const auto sparse = dconv.toLatticeSet( withHole, axis );
+      REQUIRE( dconv.CvxH( packed ).count() == filled.size() );
+      REQUIRE( dconv.makePolytope( sparse ).count() == filled.size() );
+      REQUIRE( dconv.is0Convex( packed ) );
+      REQUIRE_FALSE( dconv.is0Convex( sparse ) );
+      REQUIRE( dconv.isFullyConvexFast( packed ) == dconv.isFullyConvexFast( filled ) );
+      auto explicitVertices = dconv.ExtrCvxH( filled );
+      auto packedVertices = dconv.ExtrCvxH( sparse );
+      std::sort( explicitVertices.begin(), explicitVertices.end() );
+      std::sort( packedVertices.begin(), packedVertices.end() );
+      REQUIRE( packedVertices == explicitVertices );
+
+      const auto star = dconv.StarCvxH( filled, axis );
+      REQUIRE( dconv.StarCvxH( sparse, axis ).equals( star ) );
+      REQUIRE( dconv.sizeStarCvxH( sparse ) == dconv.sizeStarCvxH( filled ) );
+      REQUIRE( dconv.isFullySubconvex( sparse, star ) );
+      const auto skeleton = star.skeletonOfCells();
+      REQUIRE( dconv.ExtrSkel( star ) == dconv.Extr( skeleton.toPointRange() ) );
+
+      for ( auto algo : { DConvexity::EnvelopeAlgorithm::DIRECT,
+                          DConvexity::EnvelopeAlgorithm::LATTICE_SET } )
+        {
+          REQUIRE( dconv.FC( sparse, algo ) == dconv.FC( withHole, algo ) );
+          const auto reference = dconv.envelope( withHole, algo );
+          const auto depth = dconv.depthLastEnvelope();
+          REQUIRE( dconv.envelope( sparse, algo ) == reference );
+          REQUIRE( dconv.depthLastEnvelope() == depth );
+        }
+      REQUIRE( dconv.envelope( sparse, DConvexity::EnvelopeAlgorithm::DIRECT )
+               == dconv.envelope( sparse, DConvexity::EnvelopeAlgorithm::LATTICE_SET ) );
+    }
+}
+
+SCENARIO( "Fully convex envelopes agree on the same 3D input", "[envelope][3d]" )
+{
+  using KSpace = KhalimskySpaceND<3, int>;
+  using DConvexity = DigitalConvexity<KSpace>;
+  using Point = KSpace::Point;
+  const DConvexity dconv( Point( -16, -16, -16 ), Point( 16, 16, 16 ) );
+  const DConvexity::PointRange points{ {-2,0,0}, {-1,0,0}, {0,0,0},
+                                      {0,0,2}, {0,2,0}, {2,0,0} };
+  const auto direct = dconv.envelope( points, DConvexity::EnvelopeAlgorithm::DIRECT );
+  const auto lattice = dconv.envelope( points, DConvexity::EnvelopeAlgorithm::LATTICE_SET );
+  REQUIRE( lattice == direct );
+  for ( Dimension axis = 0; axis < 3; ++axis )
+    {
+      CAPTURE( axis );
+      const auto packed = dconv.toLatticeSet( points, axis );
+      REQUIRE( dconv.envelope( packed, DConvexity::EnvelopeAlgorithm::LATTICE_SET ) == lattice );
+      REQUIRE( dconv.envelope( packed, DConvexity::EnvelopeAlgorithm::DIRECT ) == direct );
+    }
+}
+
+SCENARIO( "Full convexity of polytopes agrees with explicit cell covers",
+          "[digital_convexity][polytope]" )
+{
+  using KSpace = KhalimskySpaceND<3, int>;
+  using Convexity = DigitalConvexity<KSpace>;
+  using Point = KSpace::Point;
+  using Lattice = Convexity::LatticePolytope;
+  using Rational = Convexity::RationalPolytope;
+
+  const Convexity padded( Point( -9, -9, -9 ), Point( 9, 9, 9 ) );
+  const Convexity tight( Point( -3, -2, -1 ), Point( 4, 4, 4 ) );
+  const auto reference = []<typename Polytope>( const Convexity& convexity,
+                                               const Polytope& polytope )
+    {
+      const auto points = convexity.insidePoints( polytope );
+      if ( points.size() <= 1 ) return true;
+      for ( Dimension k = 1; k < 3; ++k )
+        {
+          const auto touched = convexity.makeCellCover( points.begin(), points.end(), k, k );
+          const auto intersected = convexity.makeCellCover( polytope, k, k );
+          if ( touched.nbCells() != intersected.nbCells() ) return false;
+          if constexpr ( std::is_same_v<Polytope, Rational> )
+            if ( !intersected.subset( touched ) ) return false;
+        }
+      return true;
+    };
+  const Lattice tetra{ Point( -3, -2, -1 ), Point( 2, -2, -1 ),
+                      Point( -3, 0, -1 ), Point( -3, -2, 1 ) };
+  const Lattice edge{ Point( -3, -2, 0 ), Point( 1, -2, 0 ) };
+  const Rational rational{ Point( 2, 2, 2 ), Point( -3, -2, -1 ),
+                           Point( 2, -2, -1 ), Point( -3, 0, -1 ),
+                           Point( -3, -2, 1 ) };
+  REQUIRE( rational.denominator() == 2 );
+  REQUIRE( padded.isFullyConvex( edge ) );
+  for ( const auto* convexity : { &padded, &tight } )
+    {
+      CHECK( convexity->isFullyConvex( tetra ) == reference( *convexity, tetra ) );
+      CHECK( convexity->isFullyConvex( edge ) == reference( *convexity, edge ) );
+      CHECK( convexity->isFullyConvex( rational )
+             == reference( *convexity, rational.denominator() * rational ) );
+    }
 }

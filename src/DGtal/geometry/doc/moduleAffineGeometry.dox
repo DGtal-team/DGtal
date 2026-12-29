@@ -24,9 +24,104 @@ QuickHull algorithm.
 
 The following programs are related to this documentation:
 testAffineGeometry.cpp exampleAffineGeometry.cpp
-testAffineBasis.cpp
+testAffineBasis.cpp, testAffineLatticeBasis.cpp, and testIntegerMatrixFunctions.cpp
 
 See \subpage moduleQuickHull
+
+@section dgtal_affgeom_basics Affine spaces and integer lattices
+
+An affine subspace of \f$\mathbb R^d\f$ is a translate \f$A=o+V\f$
+of a vector subspace \f$V\f$. An affine basis consists of an origin
+\f$o\in A\f$ and independent directions \f$b_1,\ldots,b_r\f$ spanning
+\f$V\f$. The rank \f$r=\dim V\f$ is the affine dimension. For a nonempty
+point set, one can take its first point as \f$o\f$ and find independent
+directions among the differences \f$p-o\f$.
+
+If the points have integer coordinates, their affine span is rational
+and \f$o\f$ can be chosen integral. Its integer points form the affine
+lattice \f$o+\Lambda\f$, where \f$\Lambda=V\cap\mathbb Z^d\f$. An
+integer direction basis always generates a sublattice
+\f$L=\sum_i\mathbb Z b_i\subseteq\Lambda\f$. It is a **saturated basis**
+when \f$L=\Lambda\f$. Even if each direction is primitive, their
+integer combinations may miss points of \f$\Lambda\f$.
+
+| Goal | Choice |
+|---|---|
+| Find the dimension or a simplex spanning the space | AffineGeometry selects independent directions or returns the simplex indices. |
+| Compute coordinates in a chosen direction basis | AffineBasis supports echelon and LLL-reduced bases. An ambient integer point can have rational coordinates in these bases. |
+| Count or enumerate all integer points of the affine space | AffineLatticeBasis stores a saturated basis whose coordinates range over all of \f$\mathbb Z^r\f$. It is especially useful when computing degenerate convex hulls.  |
+
+Echelon form describes the position of pivots. LLL reduction seeks
+shorter and less correlated directions. Saturation describes which
+lattice the directions generate. These properties can coexist.
+
+For example, consider the plane \f$x+z=2y\f$ and the directions
+\f$u=(2,1,0)\f$ and \f$v=(0,1,2)\f$. Both are primitive, but the
+integer point \f$w=(u+v)/2=(1,1,1)\f$ has coordinates \f$(1/2,1/2)\f$
+in \f$(u,v)\f$. The pair \f$(u,w)\f$ is saturated because every
+integer point of the plane has the form \f$(y-z)u+zw\f$.
+
+@htmlonly
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="-8 0 596 250"
+     style="max-width: 760px" role="img" aria-labelledby="affine-basis-diagram"
+     font-family="sans-serif" font-size="14" fill="#24364b">
+<title id="affine-basis-diagram">Oblique view of the same lattice plane with two bases</title>
+<defs><marker id="affine-basis-arrow" viewBox="0 0 10 10" refX="9" refY="5"
+markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#14685f"/></marker></defs>
+<text x="27" y="24">Direction basis (u, v)</text>
+<polygon points="69.2,219.8 289.2,259.4 218.8,92.2 -1.2,52.6" fill="#eef3f8" stroke="#b9c9d8"/>
+<polygon points="110,185 210,203 178,127 78,109" fill="#cce8e4" stroke="#76aaa4"/>
+<circle cx="76" cy="214" r="2.6" fill="#52657c"/>
+<circle cx="44" cy="138" r="2.6" fill="#52657c"/>
+<circle cx="12" cy="62" r="2.6" fill="#52657c"/>
+<circle cx="110" cy="185" r="2.6" fill="#52657c"/>
+<circle cx="78" cy="109" r="2.6" fill="#52657c"/>
+<circle cx="176" cy="232" r="2.6" fill="#52657c"/>
+<circle cx="144" cy="156" r="2.6" fill="#52657c"/>
+<circle cx="112" cy="80" r="2.6" fill="#52657c"/>
+<circle cx="210" cy="203" r="2.6" fill="#52657c"/>
+<circle cx="178" cy="127" r="2.6" fill="#52657c"/>
+<circle cx="276" cy="250" r="2.6" fill="#52657c"/>
+<circle cx="244" cy="174" r="2.6" fill="#52657c"/>
+<circle cx="212" cy="98" r="2.6" fill="#52657c"/>
+<path d="M 110,185 L 210,203" stroke="#14685f" stroke-width="2.5" marker-end="url(#affine-basis-arrow)"/>
+<path d="M 110,185 L 78,109" stroke="#14685f" stroke-width="2.5" marker-end="url(#affine-basis-arrow)"/>
+<circle cx="144" cy="156" r="4" fill="#a93228"/>
+<text x="96" y="201">o</text>
+<text x="217" y="215">u</text>
+<text x="63" y="102">v</text>
+<text x="151" y="149">w</text>
+<text x="315" y="24">Saturated basis (u, w)</text>
+<polygon points="357.2,219.8 577.2,259.4 506.8,92.2 286.8,52.6" fill="#eef3f8" stroke="#b9c9d8"/>
+<polygon points="398,185 498,203 532,174 432,156" fill="#cce8e4" stroke="#76aaa4"/>
+<circle cx="364" cy="214" r="2.6" fill="#52657c"/>
+<circle cx="332" cy="138" r="2.6" fill="#52657c"/>
+<circle cx="300" cy="62" r="2.6" fill="#52657c"/>
+<circle cx="398" cy="185" r="2.6" fill="#52657c"/>
+<circle cx="366" cy="109" r="2.6" fill="#52657c"/>
+<circle cx="464" cy="232" r="2.6" fill="#52657c"/>
+<circle cx="432" cy="156" r="2.6" fill="#52657c"/>
+<circle cx="400" cy="80" r="2.6" fill="#52657c"/>
+<circle cx="498" cy="203" r="2.6" fill="#52657c"/>
+<circle cx="466" cy="127" r="2.6" fill="#52657c"/>
+<circle cx="564" cy="250" r="2.6" fill="#52657c"/>
+<circle cx="532" cy="174" r="2.6" fill="#52657c"/>
+<circle cx="500" cy="98" r="2.6" fill="#52657c"/>
+<path d="M 398,185 L 498,203" stroke="#14685f" stroke-width="2.5" marker-end="url(#affine-basis-arrow)"/>
+<path d="M 398,185 L 432,156" stroke="#14685f" stroke-width="2.5" marker-end="url(#affine-basis-arrow)"/>
+<circle cx="432" cy="156" r="4" fill="#a93228"/>
+<text x="384" y="201">o</text>
+<text x="505" y="215">u</text>
+<text x="351" y="102">v</text>
+<text x="439" y="149">w</text>
+</svg>
+<figcaption>Two parallelogram cells in the same plane in 3D.
+The point w is inside the cell on the left and is the endpoint of
+a basis vector on the right. Dots denote integer points of the plane.</figcaption>
+</figure>
+@endhtmlonly
 
 @section dgtal_affgeom_sec1 Generic functions for affine geometry
 
@@ -35,7 +130,8 @@ A set of generic functions is provided in header
 computations. They can be conveniently used since they deduce
 automatically the type of their parameters.  All these functions support
 number types for points and vectors that are either integers (int32_t,
-int64_t, BigInteger) or floating-point numbers (float, double). The
+int64_t, BigInteger) or floating-point numbers (float, double), except for the lattice-specific
+services, which require integers. The
 computations are \b exact when types are \b integral (up to integer
 overflow), while a \b tolerance can be provided for floating-point
 numbers (default tolerance: between -1e-12 and 1e-12 is zero).
@@ -60,11 +156,8 @@ numbers (default tolerance: between -1e-12 and 1e-12 is zero).
 
 * <b> Affine basis and independent vectors </b>
 
-  The computed bases are in row echelon form (see <a
-  href="https://en.wikipedia.org/wiki/Row_echelon_form"> Wikipedia
-  </a>), potentially reduced if components are real-value and nnot
-  integers, except when using completeBasis where the last vector may
-  be asked to be orthogonal to all the others.
+  Directions are returned in elimination order. For an explicitly
+  ordered echelon basis, use AffineBasis::Type::ECHELON_REDUCED.
 
   - functions::getAffineBasis( TInputPoint& o, std::vector< TPoint >&
   basis, const std::vector< TInputPoint >& X, const double tolerance )
@@ -74,13 +167,11 @@ numbers (default tolerance: between -1e-12 and 1e-12 is zero).
   - functions::getAffineBasis( TInputPoint& o, std::vector< TPoint >&
   basis, const std::vector< TInputPoint >& X, const TIndexRange& I,
   const double tolerance ) Given a range of points \a X and the
-  indices \a I of points in \a X which form an affine subset of \a X,
-  returns a point and a range of vectors forming an affine basis
-  containing \a X.
+  indices \a I, outputs an origin and directions spanning the selected points.
 
   - functions::computeIndependentVector( const std::vector< TPoint >&
   basis, const double tolerance ) Given a partial basis of vectors,
-  returns a returns a canonic unit vector that is independent.
+  returns a canonical unit vector that is independent.
 
   - functions::getCompleteBasis( std::vector< TPoint >& basis, bool
   normal_vector, const double tolerance ) Complete the vectors \a
@@ -121,7 +212,7 @@ numbers (default tolerance: between -1e-12 and 1e-12 is zero).
   - functions::computeSimplifiedVector( const TPoint& v ) Given a
   vector, returns the aligned vector with its component simplified by
   the gcd of all components (when the components are integers) or the
-  aligned vector with a maximum oo-norm of 1 (when the components are
+  aligned vector with unit L2-norm (when the components are
   floating-point numbers).
 
 This example (similar to exampleAffineGeometry.cpp) shows how to
@@ -129,6 +220,8 @@ process the affine geometry of a set of points that is not full
 dimensional.
 
 @code
+#include <iostream>
+#include <vector>
 #include "DGtal/base/Common.h"
 #include "DGtal/kernel/PointVector.h"
 #include "DGtal/geometry/tools/AffineGeometry.h"
@@ -175,20 +268,8 @@ int main()
 }
 @endcode
 
-outputs
-\verbatim
-Dimension is 3
-X = [ (-5, -25, 0) (19, 22, 7) (0, -19, 0) (-20, -17, 10) (20, 5, 0) (0, -6, 5) (9, 23, 12) (-14, -41, -2) (22, 10, 1) (34, -38, -23) (12, 11, 6) ]
-Expected dimension of affine set of points X is 2
-AffineDim(X) = 2
-AffineSubset(X) = [ 0 1 2 ]
-AffineBasis(X) =: p+B = (-5, -25, 0) + [ (24, 47, 7) (0, -13, -5) ]
-Independent(X) =: e = (1, 0, 0)
-Orthogonal(X) =: n = (-6, 5, -13)
-Orthogonal(X)/gcd =: ns = (-6, 5, -13)
-B[0] . ns = (24, 47, 7) . (-6, 5, -13) == 0 (should be 0)
-B[1] . ns = (0, -13, -5) . (-6, 5, -13) == 0 (should be 0)
-\endverbatim
+For these points, the affine dimension is 2. The final dot products
+check that the normal is orthogonal to the two basis directions.
 
 @section dgtal_affgeom_sec2 Using class AffineGeometry directly
 
@@ -207,12 +288,19 @@ typedef AffineGeometry<ComputationPoint> Affine;
 
 std::vector<Point> X = { Point{1, 0, 0}, Point{2, 1, 0}, Point{3, 2, 0},
                          Point{3, 1, 1}, Point{5, 2, 2}, Point{4, 2, 1} };
-auto I = Affine::affineSubset( X ); /// 3 points with indices (0,1,3)
-auto B = Affine::affineBasis( X );  /// (1,0,0) and 2 basis vectors (1,1,0) and (2,1,1).
+auto [I, pivots] = Affine::affineSubsetWithPivots( X ); // I = {0, 1, 3}
+auto [origin, directions] = Affine::affineBasis( X ); // origin (1,0,0), two directions
 auto d = Affine::affineDimension( X ); /// 2
 /// Computations are made with int64_t.
-/// vectors of B also use this precision.
+/// origin and directions also use this precision.
 \endcode
+
+AffineGeometry::affineSubsetWithPivots returns the simplex indices and
+the pivot columns from the same elimination. In exact arithmetic,
+keeping those coordinates gives an injective projection on the affine
+span. This suffices for geometric operations such as finding hull
+vertices. For lattice counting, the image of the ambient integer points
+may be a proper subset of \f$\mathbb Z^r\f$. See \ref dgtal_affgeom_lattice.
 
 The same services are provided as AffineGeometry static methods:
 
@@ -237,11 +325,8 @@ The same services are provided as AffineGeometry static methods:
 
 * <b> affine basis and independent vectors </b>
 
-  The computed bases are in row echelon form (see <a
-  href="https://en.wikipedia.org/wiki/Row_echelon_form"> Wikipedia
-  </a>), even reduced row echelon form if components are real-valued
-  and not integers, except when using completeBasis where the last
-  vector may be asked to be orthogonal to all the others.
+  Directions are returned in elimination order. For an explicitly
+  ordered echelon basis, use AffineBasis::Type::ECHELON_REDUCED.
 
   - AffineGeometry::affineBasis( const std::vector<TInputPoint>& X,
     const double tolerance ) Given a range of points \a X, returns a
@@ -293,16 +378,12 @@ The same services are provided as AffineGeometry static methods:
 
 @section dgtal_affgeom_sec3 Projecting points onto an affine basis
 
-AffineBasis is a convenience class that represents an affine basis
-(integral or not) in a form chosen by the user: either \e echelon \e
-reduced (AffineBasis::Type::ECHELON_REDUCED) or \e LLL \e reduced
-(AffineBasis::Type::ECHELON_REDUCED). It is mostly useful for
-projecting points and vectors onto it, and providing a system of
-coordinates on the affine space.
-
-@warning For now, you cannot project onto the basis when it is
-LLL-reduced (AffineBasis::Type::LLL_REDUCED). Use
-AffineBasis::Type::ECHELON_REDUCED instead.
+AffineBasis stores an origin and a direction basis. Choose
+AffineBasis::Type::ECHELON_REDUCED for an ordered echelon basis,
+AffineBasis::Type::SHORTEST_ECHELON_REDUCED to give priority to shorter
+candidate vectors, or AffineBasis::Type::LLL_REDUCED for integer
+directions. Decomposition also accepts LLL bases. It eliminates a
+temporary copy and returns coordinates in the original basis order.
 
 * <b> Constructors </b>
 
@@ -323,8 +404,7 @@ AffineBasis::Type.
     through the given origin.
 
   - AffineBasis::AffineBasis( const TInputPoint& origin, const
-    TInputPoint& normal, AffineBasis::Type type, const double delta,
-    const double tolerance ) Creates an affine basis of codimension 1,
+    TInputPoint& normal, AffineBasis::Type type, const double tolerance ) Creates an affine basis of codimension 1,
     going through \a origin and orthogonal to the lattice vector \a
     normal.
 
@@ -337,8 +417,8 @@ AffineBasis::Type.
 
 * <b> Geometric services </b>
 
-  - AffineBasis::isParallel  returns 'true' iff the
-    vectors \a w lies in this affine space.
+  - AffineBasis::isParallel checks whether a vector belongs to the
+    direction space, or whether two bases span the same direction space.
 
   - AffineBasis::isOnAffineSpace returns 'true' iff the
     point \a p lies in this affine space.
@@ -359,10 +439,14 @@ AffineBasis::Type.
   - AffineBasis::recompose and AffineBasis::recomposeVector are the
     inverse functions of the two previous ones.
 
-  - AffineBasis::projectPoints Projects a range of points onto the
-    affine basis and outputs it. It also returns the maximum dilation
-    of projected rational coordinates which was used to create lattice
-    coordinates.
+  - AffineBasis::projectPoints computes coordinates for points in the
+    affine space. For integer inputs the return value is the least
+    common multiple of the denominators returned by decomposition.
+    Divide the resulting coordinates by this common dilation to
+    recover the rational coordinates. For real coordinates the
+    factor is 1. The output dimension must equal the rank, and
+    points outside the space are rejected. A dilation of 1 only
+    certifies that the supplied points have integral coordinates.
 
 The example below shows how to use AffineBasis to project 4D points
 onto a 2D affine subspace.
@@ -385,36 +469,162 @@ auto d = B.projectPoints( proj_X, X ); // proj_X contains the projection of X on
 
 @see testAffineBasis.cpp
 
+@section dgtal_affgeom_lattice Coordinates in a saturated affine lattice
+
+Include <tt>DGtal/geometry/tools/AffineLatticeBasis.h</tt> to construct
+a saturated basis from a nonempty integer point range or from an
+existing integer AffineBasis. A singleton produces a rank-zero
+lattice. The point range may use a narrower integer type than the
+basis, provided its coordinates fit. Use a multiprecision point type
+when intermediates can exceed a fixed-width integer.
+
+The constructor stores the origin and two maps. The columns of \f$B\f$
+are returned by AffineLatticeBasis::basis and the rows of \f$C\f$ by
+AffineLatticeBasis::coordinateRows. They satisfy \f$CB=I_r\f$.
+AffineLatticeBasis::coordinates computes \f$C(p-o)\f$ and checks
+membership by reconstruction. AffineLatticeBasis::recompose returns
+\f$o+By\f$. AffineLatticeBasis::contains tests membership, and
+AffineLatticeBasis::projectPoints applies the map to a batch. For the
+batch output, use points of dimension \f$r\f$ with the same integer
+coordinate type. The dynamic coordinate vector returned by
+AffineLatticeBasis::coordinates also handles rank zero.
+
+This program builds both bases of the triangle from the overview.
+The ordinary basis gives integral coordinates for the three supplied
+vertices, with dilation 1. The midpoint has integral coordinates only
+in the saturated basis. The saturated projection preserves the four
+integer points of the triangle.
+
+@code{.cpp}
+#include <cassert>
+#include <iostream>
+#include <vector>
+#include "DGtal/kernel/PointVector.h"
+#include "DGtal/geometry/tools/AffineBasis.h"
+#include "DGtal/geometry/tools/AffineLatticeBasis.h"
+
+int main()
+{
+  using Point = DGtal::PointVector<3, DGtal::int64_t>;
+  using Point2 = DGtal::PointVector<2, DGtal::int64_t>;
+  using Basis = DGtal::AffineBasis<Point>;
+
+  const auto showBasis = []( const std::vector<Point>& directions )
+    {
+      std::cout << "Basis:";
+      for ( const auto& v : directions )
+        std::cout << " (" << v[0] << ", " << v[1] << ", " << v[2] << ")";
+      std::cout << "\n";
+    };
+  const auto showProjected = []( const std::vector<Point2>& vertices )
+    {
+      std::cout << "Projected vertices:";
+      for ( const auto& p : vertices )
+        std::cout << " (" << p[0] << ", " << p[1] << ")";
+      std::cout << "\n";
+    };
+
+  const std::vector<Point> triangle{ Point::zero, Point( 2, 1, 0 ), Point( 0, 1, 2 ) };
+  const Point midpoint( 1, 1, 1 );
+  Basis ordinary( triangle, Basis::Type::ECHELON_REDUCED );
+  std::vector<Point2> projected;
+  const auto dilation = ordinary.projectPoints( projected, triangle );
+  assert( dilation == 1 );
+  std::cout << "AffineBasis (dilation " << dilation << ")\n";
+  showBasis( ordinary.basis() );
+  showProjected( projected );
+  const auto [denominator, numerators] = ordinary.rationalCoordinates( midpoint );
+  std::cout << "Midpoint coordinates: (" << numerators[0] << ", " << numerators[1]
+            << ") / " << denominator << "\n";
+
+  const DGtal::AffineLatticeBasis lattice( triangle );
+  assert( lattice.dimension() == 2 );
+  assert( lattice.contains( midpoint ) );
+  const auto y = lattice.coordinates( midpoint );
+  assert( lattice.recompose( y ) == midpoint );
+  lattice.projectPoints( projected, triangle );
+  std::cout << "AffineLatticeBasis\n";
+  showBasis( lattice.basis() );
+  showProjected( projected );
+  std::cout << "Midpoint coordinates: (" << y[0] << ", " << y[1] << ")\n";
+}
+@endcode
+
+For the current implementation, this prints:
+
+@verbatim
+AffineBasis (dilation 1)
+Basis: (2, 1, 0) (0, 1, 2)
+Projected vertices: (0, 0) (1, 0) (0, 1)
+Midpoint coordinates: (1, 1) / 2
+AffineLatticeBasis
+Basis: (2, 1, 0) (-1, 0, 1)
+Projected vertices: (0, 0) (1, 0) (1, 2)
+Midpoint coordinates: (1, 1)
+@endverbatim
+
+The saturated basis computed here is \f$(u,w-u)\f$. The diagram uses
+\f$(u,w)\f$, which generates the same lattice.
+
+To construct the maps, AffineLatticeBasis puts the independent directions
+in the columns of a matrix \f$D\f$. The function
+functions::computeUnimodularRowEchelonForm computes \f$UD\f$ with all
+rows after rank \f$r\f$ zero, and \f$U\f$ square with determinant
+\f$\pm1\f$. The first \f$r\f$ rows of \f$U\f$ give \f$C\f$.
+The first \f$r\f$ columns of \f$U^{-1}\f$ give \f$B\f$.
+Because \f$U\f$ and its inverse have integer coefficients, the
+reduced coordinates cover every point of \f$\mathbb Z^r\f$.
+
+@see testAffineLatticeBasis.cpp
+
 @section dgtal_affgeom_sec4 Notes
 
-Several functions that works with lattice vectors use functions
-specialized to integer computations (defined in
-`math/linalg/IntegerMatrixFunctions.h`:
+The public functions in <tt>DGtal/math/linalg/IntegerMatrixFunctions.h</tt>
+provide the following operations. Overloads are grouped by name.
 
-- functions::getDeterminantBareiss( TInternalNumber& result,
-  const SimpleMatrix<TComponent, TN, TN>& matrix )
+* <b>Vector operations</b>
 
-- functions::getDeterminantBareiss( TInternalNumber& result,
-  const std::vector< std::vector< TComponent > >& matrix )
+  - functions::negate changes the sign of each component in place.
+  - functions::equals tests componentwise equality of two vectors of equal length.
+  - functions::dotProduct computes the scalar product. The mixed
+    BigInteger and double overloads return a double.
+  - functions::crossProduct computes the cross product of two 3D vectors.
+  - functions::apply applies a binary operation to corresponding components
+    of two vectors and returns the resulting vector.
+  - functions::squaredNormL2 returns the sum of squares in the component type.
+  - functions::getSquaredNormL2 computes the sum of squares of a vector or
+    PointVector in the caller-selected result type.
+  - functions::normL1 returns the sum of the absolute values of the components.
+  - functions::normLoo returns the largest absolute component.
 
-- functions::computeLLLBasis( const std::vector< std::vector<
-  TComponent>>& B, TDouble delta )
+* <b>Matrix operations</b>
 
-- functions::reduceBasisWithLLL( std::vector< std::vector<
-  TComponent>>& B, TDouble delta )
+  - functions::matrixAsVectorVector copies a SimpleMatrix into a vector of
+    rows, or builds a matrix from a flat sequence in row-major order,
+    padding with zeros when necessary.
+  - functions::getDeterminantBareiss computes a square matrix determinant
+    by Bareiss elimination, for a SimpleMatrix or a vector of rows. The
+    caller selects the arithmetic type through the result parameter.
+  - functions::computeUnimodularRowEchelonForm replaces a rectangular
+    integer matrix \f$D\f$ with its row echelon form \f$UD\f$, records
+    the unimodular transformation \f$U\f$, and returns the rank.
 
-- functions::computeOrthogonalLattice( std::vector< TComponent > N )
+* <b>Integer arithmetic and lattice bases</b>
 
-- functions::shortenVectors( std::vector< TComponent >& u, std::vector< TComponent >& v )
-
-- functions::shortenBasis( std::vector< std::vector< TComponent > >& B )
-
-- functions::makePrimitive( std::vector< TComponent >& N )
-
-- functions::extendedGcd( TComponent& x, TComponent& y, TComponent a,TComponent b )
-
-- functions::extendedGcd( std::vector<TComponent> &C, const std::vector<TComponent> &A )
-
+  - functions::makePrimitive divides a nonzero integer vector by the
+    GCD of its components in place and returns that GCD.
+  - functions::extendedGcd computes the GCD and Bézout coefficients
+    for a pair or a nonempty vector of integers.
+  - functions::computeLLLBasis returns a copy of the input basis reduced
+    by the LLL algorithm, with the supplied parameter \f$\delta\f$.
+  - functions::reduceBasisWithLLL applies the same reduction in place.
+    Both LLL functions represent basis vectors as rows.
+  - functions::computeOrthogonalLattice returns an echelon basis of the
+    integer lattice orthogonal to a nonzero integer normal.
+  - functions::shortenVectors tries sums and differences of two vectors
+    to shorten one of them without changing the lattice they generate.
+  - functions::shortenBasis repeats pairwise shortening until no further
+    improvement is found and returns the number of shortenings.
 
 */
 
