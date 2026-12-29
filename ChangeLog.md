@@ -1,5 +1,14 @@
 # DGtal 2.2.1 (beta)
 
+## Changes
+
+- *Python*
+  - Add quantities with one randomized value per site to display the L1 and L2 Voronoi diagrams in `distanceTransform.py`.
+  - New python example,  `distanceTransform.py`, computing L1 and L2 distance transforms of a vol file (David Coeurjolly, [#1856](https://github.com/DGtal-team/DGtal/pull/1856)).
+
+- *Geometry*
+  - `getDirectionToClosestSite` has been renamed `getClosestSite` in the geometry Shortcuts (David Coeurjolly, [#1869](https://github.com/DGtal-team/DGtal/pull/1869))
+
 ## BugFixes
 
 - *Project*
@@ -7,7 +16,7 @@
  (Bertrand Kerautret,  [#1861](https://github.com/DGtal-team/DGtal/pull/1861))
 
 - *Documentation*
-  - Fix documentation warning (Jacques-Olivier Lachaud, [#1865](https://github.com/DGtal-team/DGtal/pull/1865))
+  - Fix doxygen documentation warnings (Jacques-Olivier Lachaud, [#1865](https://github.com/DGtal-team/DGtal/pull/1865))
 
 - *Build*
   - (DEV) Add missing typename. (Sébastien Loriot,  [#1858](https://github.com/DGtal-team/DGtal/pull/1868))
@@ -16,9 +25,13 @@
   - (DEV) Add an option to use local boost version instead of fetching it with CPM. (Bertrand Kerautret,  [#1860](https://github.com/DGtal-team/DGtal/pull/1860))
   - (DEV) Freezing the ubuntu version of the Github Action to 24.04 to avoid python 3.9 issue with `ubuntu-latest` (David Coeurjolly,  [#1867](https://github.com/DGtal-team/DGtal/pull/1867))
 
-
 - *Geometry*
   - Fixing a missing include in `parallelIIShortcuts-viewer` example (David Coeurjolly, issue #1859, [#1862](https://github.com/DGtal-team/DGtal/pull/1862))
+  - `VoronoiMap` and `DistanceTransformation` now own a copy of their domain and metric. This fixes dangling pointers in the maps returned by `ShortcutsGeometry::getVoronoiMap` and `ShortcutsGeometry::getDistanceTransformation`, and in their python bindings (David Coeurjolly, [#1869](https://github.com/DGtal-team/DGtal/pull/1869)
+
+- *Doc*
+  - `A` class renamed to avoid extra doxygen links in DOX (David Coeurjolly, [#1856](https://github.com/DGtal-team/DGtal/pull/1856))
+
 
 # DGtal 2.2
 

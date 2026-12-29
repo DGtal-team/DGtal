@@ -198,8 +198,8 @@ namespace DGtal
      */
     Value operator()(const Point &aPoint) const
     {
-      return this->myMetricPtr->operator()(aPoint,
-                                           this->myImagePtr->operator()(aPoint));
+      return this->myMetric(aPoint,
+                            this->myImagePtr->operator()(aPoint));
     }
 
     /**
