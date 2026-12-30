@@ -108,7 +108,10 @@ void define_types(py::module& m) {
     py::class_<SH3::IdxRange>(m, "IdxRange");
 
     // Containers
-    py::class_<CountedPtr<SH3::BinaryImage>>(m, "__PtrBinaryImage");
+    py::class_<CountedPtr<SH3::BinaryImage>>(m, "__PtrBinaryImage")
+        .def_property_readonly("domain", [](const CountedPtr<SH3::BinaryImage>& image) {
+            return image->domain();
+        }, "The domain of the binary image.");
     py::class_<CountedPtr<SH3::GrayScaleImage>>(m, "__PtrGrayScaleImage");
     py::class_<CountedPtr<SH3::LightDigitalSurface>>(m, "__PtrLightDigitalSurface")
         .def("__len__", [](const CountedPtr<SH3::LightDigitalSurface>& surf) {
@@ -168,10 +171,10 @@ void defines_types_geometry(py::module& m) {
         .def("directionToClosestSite", [](const L1DistanceTransform& vmap, const SHG3::Point& p){
                 return vmap.getVoronoiSite(p);
             })
-        .def("directionToClosestSite", [](const L1DistanceTransform& vmap, const std::vector<int>& p){
+        .def("closestSite", [](const L1DistanceTransform& vmap, const std::vector<int>& p){
                 return vmap.getVoronoiSite(SHG3::Point(p[0], p[1], p[2]));
             })
-        .def("directionToClosestSite", [](const L1DistanceTransform& vmap, const std::vector<float>& p){
+        .def("closestSite", [](const L1DistanceTransform& vmap, const std::vector<float>& p){
                 return vmap.getVoronoiSite(SHG3::Point(p[0], p[1], p[2]));
             });
 
@@ -186,13 +189,13 @@ void defines_types_geometry(py::module& m) {
         .def("distanceToClosestSite", [](const L2DistanceTransform& vmap, const std::vector<float>& p){
                 return vmap(SHG3::Point(p[0], p[1], p[2]));
             })
-        .def("directionToClosestSite", [](const L2DistanceTransform& vmap, const SHG3::Point& p){
+        .def("closestSite", [](const L2DistanceTransform& vmap, const SHG3::Point& p){
                 return vmap.getVoronoiSite(p);
             })
-        .def("directionToClosestSite", [](const L2DistanceTransform& vmap, const std::vector<int>& p){
+        .def("closestSite", [](const L2DistanceTransform& vmap, const std::vector<int>& p){
                 return vmap.getVoronoiSite(SHG3::Point(p[0], p[1], p[2]));
             })
-        .def("directionToClosestSite", [](const L2DistanceTransform& vmap, const std::vector<float>& p){
+        .def("closestSite", [](const L2DistanceTransform& vmap, const std::vector<float>& p){
                 return vmap.getVoronoiSite(SHG3::Point(p[0], p[1], p[2]));
             });}
 
@@ -445,6 +448,24 @@ void bind_shortcuts(py::module& m_helpers) {
 }
 
 void bind_voronoimap(py::module& mg) {
+    mg.def("makeL1VoronoiMap", [](const CountedPtr<SH3::BinaryImage>& image, const Parameters& params) {
+            std::vector<SH3::Point> background;
+            for (const auto& p : image->domain())
+                if (!(*image)(p)) background.push_back(p);
+            if (background.empty())
+                throw std::invalid_argument("The binary image must contain background voxels");
+            return SHG3::getDistanceTransformation<1>(image->domain(), background, params);
+        }, py::arg("image"), py::arg("params"),
+        "Compute Manhattan distance to the background of a binary image.");
+    mg.def("makeL2VoronoiMap", [](const CountedPtr<SH3::BinaryImage>& image, const Parameters& params) {
+            std::vector<SH3::Point> background;
+            for (const auto& p : image->domain())
+                if (!(*image)(p)) background.push_back(p);
+            if (background.empty())
+                throw std::invalid_argument("The binary image must contain background voxels");
+            return SHG3::getDistanceTransformation<2>(image->domain(), background, params);
+        }, py::arg("image"), py::arg("params"),
+        "Compute Euclidean distance to the background of a binary image.");
     mg.def("makeL1VoronoiMap", [](const SH3::Domain& d, const std::vector<SHG3::Point>& points, const Parameters& params) {
             return SHG3::getDistanceTransformation<1>(d, points, params);
         });
@@ -513,13 +534,13 @@ void bind_voronoimap(py::module& mg) {
             return SHG3::getDistanceToClosestSite<2>(points, sites, params);
         });
 
-    mg.def("getL1DirectionToClosestSite", [](const SH3::Domain& points, const std::vector<SHG3::Point>& sites, const Parameters& params) {
-            return SHG3::getDirectionToClosestSite<1>(points, sites, params);
+    mg.def("getL1ClosestSite", [](const SH3::Domain& points, const std::vector<SHG3::Point>& sites, const Parameters& params) {
+            return SHG3::getClosestSite<1>(points, sites, params);
         });
-    mg.def("getL1DirectionToClosestSite", [](const std::vector<SH3::Point>& points, const std::vector<SHG3::Point>& sites, const Parameters& params) {
-            return SHG3::getDirectionToClosestSite<1>(points, sites, params);
+    mg.def("getL1ClosestSite", [](const std::vector<SH3::Point>& points, const std::vector<SHG3::Point>& sites, const Parameters& params) {
+            return SHG3::getClosestSite<1>(points, sites, params);
         });
-    mg.def("getL1DirectionToClosestSite", [](py::buffer b, const std::vector<SHG3::Point>& sites, const Parameters& params) {
+    mg.def("getL1ClosestSite", [](py::buffer b, const std::vector<SHG3::Point>& sites, const Parameters& params) {
             py::buffer_info info = b.request();
 
             if (info.format != py::format_descriptor<int>::format())
@@ -538,15 +559,15 @@ void bind_voronoimap(py::module& mg) {
                 for (size_t j = 0; j < 3; ++j)
                     points[i][j] = data[j + i * 3];
 
-            return SHG3::getDirectionToClosestSite<1>(points, sites, params);
+            return SHG3::getClosestSite<1>(points, sites, params);
         });
-    mg.def("getL2DirectionToClosestSite", [](const SH3::Domain& points, const std::vector<SHG3::Point>& sites, const Parameters& params) {
-            return SHG3::getDirectionToClosestSite<2>(points, sites, params);
+    mg.def("getL2ClosestSite", [](const SH3::Domain& points, const std::vector<SHG3::Point>& sites, const Parameters& params) {
+            return SHG3::getClosestSite<2>(points, sites, params);
         });
-    mg.def("getL2DirectionToClosestSite", [](const std::vector<SH3::Point>& points, const std::vector<SHG3::Point>& sites, const Parameters& params) {
-            return SHG3::getDirectionToClosestSite<2>(points, sites, params);
+    mg.def("getL2ClosestSite", [](const std::vector<SH3::Point>& points, const std::vector<SHG3::Point>& sites, const Parameters& params) {
+            return SHG3::getClosestSite<2>(points, sites, params);
         });
-    mg.def("getL2DirectionToClosestSite", [](py::buffer b, const std::vector<SHG3::Point>& sites, const Parameters& params) {
+    mg.def("getL2ClosestSite", [](py::buffer b, const std::vector<SHG3::Point>& sites, const Parameters& params) {
             py::buffer_info info = b.request();
 
             if (info.format != py::format_descriptor<int>::format())
@@ -565,6 +586,6 @@ void bind_voronoimap(py::module& mg) {
                 for (size_t j = 0; j < 3; ++j)
                     points[i][j] = data[j + i * 3];
 
-            return SHG3::getDirectionToClosestSite<2>(points, sites, params);
+            return SHG3::getClosestSite<2>(points, sites, params);
         });
 }

@@ -2452,7 +2452,7 @@ namespace DGtal
       }
 
 
-      /// @brief Computes the vector to the closest site from a range of points
+      /// @brief Computes the closest sites from a range of points
       ///
       /// @tparam p The exponent in the Lp metric
       /// @tparam PointRange The range of point
@@ -2465,9 +2465,9 @@ namespace DGtal
       //    - toroidal-y [false]: If the domain is toroidal in the second dimension
       //    - toroidal-z [false]: If the domain is toroidal in the third  dimension
       ///
-      /// @return A vector of direction to the closest in the same order as 'points'.
+      /// @return A vector of closest sites in the same order as 'points'.
       template<uint32_t p, typename PointRangeSites, typename PointRange>
-      static std::vector<Vector> getDirectionToClosestSite(
+      static std::vector<Vector> getClosestSite(
         const PointRange& points,
         const PointRangeSites& sites,
         const Parameters& params = parametersVoronoiMap())

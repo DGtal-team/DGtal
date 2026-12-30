@@ -43,19 +43,19 @@
 template <typename S, typename P, typename TSep, typename TImage>
 inline
 void
-DGtal::VoronoiMap<S,P, TSep, TImage>::compute( )
+DGtal::VoronoiMap<S,P, TSep, TImage>::compute( const PointPredicate & aPredicate )
 {
   //We copy the image extent
-  myLowerBoundCopy = myDomainPtr->lowerBound();
-  myUpperBoundCopy = myDomainPtr->upperBound();
+  myLowerBoundCopy = myDomain.lowerBound();
+  myUpperBoundCopy = myDomain.upperBound();
 
   //Point outside the domain
   for ( auto & coord : myInfinity )
     coord = DGtal::NumberTraits< typename Point::Coordinate >::max();
 
   //Init
-  for ( auto const & pt : *myDomainPtr )
-    if ( (*myPointPredicatePtr)( pt ))
+  for ( auto const & pt : myDomain )
+    if ( aPredicate( pt ))
       myImagePtr->setValue ( pt, myInfinity );
     else
       myImagePtr->setValue ( pt, pt );
@@ -176,7 +176,7 @@ DGtal::VoronoiMap<S,P,TSep, TImage>::computeOtherStep1D ( const Point &startingP
 
               if ( psite != myInfinity )
                 {
-                  const auto rawDist = myMetricPtr->rawDistance( point, psite );
+                  const auto rawDist = myMetric.rawDistance( point, psite );
                   if ( rawDist < minRawDist )
                     {
                       minRawDist = rawDist;
@@ -200,8 +200,8 @@ DGtal::VoronoiMap<S,P,TSep, TImage>::computeOtherStep1D ( const Point &startingP
           if ( psite != myInfinity )
             {
               while (( Sites.size() >= 2 ) &&
-                     ( myMetricPtr->hiddenBy(Sites[Sites.size()-2], Sites[Sites.size()-1] ,
-                                             psite, startingPoint, endPoint, dim) ))
+                     ( myMetric.hiddenBy(Sites[Sites.size()-2], Sites[Sites.size()-1] ,
+                                         psite, startingPoint, endPoint, dim) ))
                 Sites.pop_back();
 
               Sites.push_back( psite );
@@ -223,8 +223,8 @@ DGtal::VoronoiMap<S,P,TSep, TImage>::computeOtherStep1D ( const Point &startingP
                   psite[dim] += extent;
 
                   while (( Sites.size() >= 2 ) &&
-                         ( myMetricPtr->hiddenBy(Sites[Sites.size()-2], Sites[Sites.size()-1] ,
-                                                 psite, startingPoint, endPoint, dim) ))
+                         ( myMetric.hiddenBy(Sites[Sites.size()-2], Sites[Sites.size()-1] ,
+                                             psite, startingPoint, endPoint, dim) ))
                     Sites.pop_back();
 
                   Sites.push_back( psite );
@@ -244,7 +244,7 @@ DGtal::VoronoiMap<S,P,TSep, TImage>::computeOtherStep1D ( const Point &startingP
   for ( ; point[dim] <= myUpperBoundCopy[dim] ; ++point[dim] )
     {
       while ( ( siteId < Sites.size()-1 ) &&
-             ( myMetricPtr->closest(point, Sites[siteId], Sites[siteId+1])
+             ( myMetric.closest(point, Sites[siteId], Sites[siteId+1])
               != DGtal::ClosestFIRST ))
         siteId++;
 
@@ -257,7 +257,7 @@ DGtal::VoronoiMap<S,P,TSep, TImage>::computeOtherStep1D ( const Point &startingP
       for ( ; point[dim] <= endPoint[dim] ; ++point[dim] )
         {
           while ( ( siteId < Sites.size()-1 ) &&
-                 ( myMetricPtr->closest(point, Sites[siteId], Sites[siteId+1])
+                 ( myMetric.closest(point, Sites[siteId], Sites[siteId+1])
                   != DGtal::ClosestFIRST ))
             siteId++;
 
@@ -276,14 +276,13 @@ inline
 DGtal::VoronoiMap<S,P, TSep, TImage>::VoronoiMap( ConstAlias<Domain> aDomain,
                                           ConstAlias<PointPredicate> aPredicate,
                                           ConstAlias<SeparableMetric> aMetric )
-     : myDomainPtr(&aDomain)
-     , myPointPredicatePtr(&aPredicate)
+     : myDomain(aDomain)
      , myDomainExtent( aDomain->upperBound() - aDomain->lowerBound() + Point::diagonal(1) )
-     , myMetricPtr(&aMetric)
+     , myMetric(aMetric)
 {
   myPeriodicitySpec.fill( false );
   myImagePtr = CountedPtr<OutputImage>( new OutputImage(aDomain) );
-  compute();
+  compute( aPredicate );
 }
 
 template <typename S,typename P,typename TSep, typename TImage>
@@ -292,10 +291,9 @@ DGtal::VoronoiMap<S,P, TSep, TImage>::VoronoiMap( ConstAlias<Domain> aDomain,
                                           ConstAlias<PointPredicate> aPredicate,
                                           ConstAlias<SeparableMetric> aMetric,
                                           PeriodicitySpec const & aPeriodicitySpec )
-     : myDomainPtr(&aDomain)
-     , myPointPredicatePtr(&aPredicate)
+     : myDomain(aDomain)
      , myDomainExtent( aDomain->upperBound() - aDomain->lowerBound() + Point::diagonal(1) )
-     , myMetricPtr(&aMetric)
+     , myMetric(aMetric)
      , myPeriodicitySpec(aPeriodicitySpec)
 {
   // Finding periodic dimension index.
@@ -304,7 +302,7 @@ DGtal::VoronoiMap<S,P, TSep, TImage>::VoronoiMap( ConstAlias<Domain> aDomain,
       myPeriodicityIndex.push_back( i );
 
   myImagePtr = CountedPtr<OutputImage>( new OutputImage(aDomain) );
-  compute();
+  compute( aPredicate );
 }
 
 template <typename S,typename P,typename TSep, typename TImage>
@@ -323,8 +321,8 @@ inline
 typename DGtal::VoronoiMap<S, P, TSep, TImage>::Point::Coordinate
 DGtal::VoronoiMap<S, P, TSep, TImage>::projectCoordinate( typename Point::Coordinate aCoordinate, const Dimension aDim ) const
 {
-  ASSERT( aCoordinate - myDomainPtr->lowerBound()[aDim] + myDomainExtent[aDim] >= 0 );
-  return ( aCoordinate - myDomainPtr->lowerBound()[aDim] + myDomainExtent[aDim] ) % myDomainExtent[aDim] + myDomainPtr->lowerBound()[aDim];
+  ASSERT( aCoordinate - myDomain.lowerBound()[aDim] + myDomainExtent[aDim] >= 0 );
+  return ( aCoordinate - myDomain.lowerBound()[aDim] + myDomainExtent[aDim] ) % myDomainExtent[aDim] + myDomain.lowerBound()[aDim];
 }
 
 template <typename S,typename P,typename TSep, typename TImage>
@@ -332,7 +330,7 @@ inline
 void
 DGtal::VoronoiMap<S,P, TSep, TImage>::selfDisplay ( std::ostream & out ) const
 {
-  out << "[VoronoiMap] separable metric=" << *myMetricPtr ;
+  out << "[VoronoiMap] separable metric=" << myMetric ;
 }
 
 
