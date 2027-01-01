@@ -13,6 +13,10 @@ if(DGTAL_WRAP_PYTHON)
     add_subdirectory(${pybind11_SOURCE_DIR} ${pybind11_BINARY_DIR})
   endif()
 
+  # pybind11 >= 3 no longer defines PYTHON_EXECUTABLE: get the interpreter it
+  # has selected as Python_EXECUTABLE, which the python tests use.
+  find_package(Python REQUIRED COMPONENTS Interpreter)
+
   option(DGTAL_BUILD_TESTS_PYTHON "Enable python testing" ON)
   if(NOT DGTAL_BUILD_TESTS AND DGTAL_BUILD_TESTS_PYTHON)
     enable_testing()
