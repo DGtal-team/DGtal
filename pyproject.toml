@@ -5,8 +5,22 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "DGtal"
 dynamic = ["version"]
+requires-python = ">=3.9"
 # version = "2.1.0"
 description = "DGtal is an open-source, cross-platform library providing Digital Geometry Tools and Algorithm"
+readme = { content-type = "text/markdown", text = """
+DGtal is a generic open source library for Digital Geometry programming whose \
+primary objective is to gather and structure different developments from the \
+digital geometry and topology community. The benefits are numerous: to make \
+easier the appropriation of our tools for a neophyte (new Ph.D. students, \
+researchers from other topics, ...), to permit better comparisons of new \
+methods with already existing approaches, to construct a federative project. \
+Furthermore, we believe this is a necessary step for better recognition of the \
+efficiency of discrete geometry techniques by the important image analysis \
+community. As a consequence, DGtal is designed to simplify the construction of \
+useful demonstration tools. New results are thus easily shared with a vast \
+audience.
+""" }
 
 authors = [
     { name = "David Coeurjolly", email = "david.coeurjolly@cnrs.fr" }
@@ -40,7 +54,7 @@ path = "VERSION"
 template = '''version = ${version}'''
 
 [project.urls]
-Homepage = "https://www.dgtal.org/"
+Homepage = "https://dgtal.org/"
 
 [tool.scikit-build.wheel]
 exclude = ["**/doc/**"]
@@ -62,6 +76,8 @@ cmake.args = [
 [tool.cibuildwheel]
 # Necessary to see build output from the actual compilation
 build-verbosity = 1
+# Free-threaded CPython 3.15 has not been tested yet
+skip = "cp315t-*"
 
 
 [tool.cibuildwheel.windows]

@@ -3,6 +3,7 @@
 ## Changes
 
 - *Python*
+  - (DEV) Python 3.15 support: upgrading pybind11 to v3.1.0 and cibuildwheel to 4.4.0. Python 3.9 is now the minimum version for the bindings (David Coeurjolly, [#1870](https://github.com/DGtal-team/DGtal/pull/1870)).
   - Add quantities with one randomized value per site to display the L1 and L2 Voronoi diagrams in `distanceTransform.py`.
   - New python example,  `distanceTransform.py`, computing L1 and L2 distance transforms of a vol file (David Coeurjolly, [#1856](https://github.com/DGtal-team/DGtal/pull/1856)).
 
@@ -15,8 +16,8 @@
 ## BugFixes
 
 - *Project*
-  - (DEV) During the `make install`, only necessary boost files are now copied (David Coeurjolly,  [#1854](https://github.com/DGtal-team/DGtal/pull/1854))
-(Bertrand Kerautret,  [#1861](https://github.com/DGtal-team/DGtal/pull/1861))
+  - (DEV) Github Actions now use `ubuntu-latest` and Python 3.15 (David Coeurjolly, [#1870](https://github.com/DGtal-team/DGtal/pull/1870)).
+  - (DEV) During the `make install`, only necessary boost files are now copied (David Coeurjolly,  [#1854](https://github.com/DGtal-team/DGtal/pull/1854)) (Bertrand Kerautret,  [#1861](https://github.com/DGtal-team/DGtal/pull/1861))
 
 - *Documentation*
   - Fix doxygen documentation warnings (Jacques-Olivier Lachaud, [#1865](https://github.com/DGtal-team/DGtal/pull/1865))
