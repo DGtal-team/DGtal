@@ -214,9 +214,12 @@ namespace DGtal
        */
       Matrix randomRotation() const
       {
-        const double theta = (rand()+0.f)/RAND_MAX * 2* M_PI;
-        const double phi = (rand()+0.f)/RAND_MAX * 2* M_PI;
-        const  double psi = (rand()+0.f)/RAND_MAX * 2* M_PI;
+        std::default_random_engine generator;
+        std::uniform_real_distribution<double> dist(0.0, 2*M_PI);
+
+        const double theta = dist(generator);
+        const double phi = dist(generator);
+        const double psi = dist(generator);
         Matrix Rt;
         Rt.setComponent(0,0,1);
         Rt.setComponent(1,0,0);
