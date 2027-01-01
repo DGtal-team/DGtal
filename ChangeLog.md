@@ -15,6 +15,9 @@
 
 ## BugFixes
 
+- *Arithmetic*
+  - Fix reads of uninitialized pointers in the `SternBrocot` constructor (David Coeurjolly, [#1870](https://github.com/DGtal-team/DGtal/pull/1870))
+
 - *Project*
   - (DEV) Github Actions now use `ubuntu-latest` and Python 3.15 (David Coeurjolly, [#1870](https://github.com/DGtal-team/DGtal/pull/1870)).
   - (DEV) During the `make install`, only necessary boost files are now copied (David Coeurjolly,  [#1854](https://github.com/DGtal-team/DGtal/pull/1854)) (Bertrand Kerautret,  [#1861](https://github.com/DGtal-team/DGtal/pull/1861))

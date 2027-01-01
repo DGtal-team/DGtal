@@ -685,20 +685,20 @@ DGtal::SternBrocot<TInteger, TQuotient>::SternBrocot()
                             NumberTraits<Integer>::ZERO,
                             NumberTraits<Quotient>::ZERO,
                             -NumberTraits<Quotient>::ONE,
-                            myZeroOverOne, 0, myOneOverOne, 0,
-                            myZeroOverOne );
+                            0, 0, 0, 0,
+                            0 );
   myZeroOverOne = new Node( NumberTraits<Integer>::ZERO,
                             NumberTraits<Integer>::ONE,
                             NumberTraits<Quotient>::ZERO,
                             NumberTraits<Quotient>::ZERO,
-                            myZeroOverOne, myOneOverZero, 0, myOneOverOne,
+                            0, myOneOverZero, 0, 0,
                             myOneOverZero );
   myOneOverOne = new Node( NumberTraits<Integer>::ONE,
                            NumberTraits<Integer>::ONE,
                            NumberTraits<Quotient>::ONE,
                            NumberTraits<Quotient>::ZERO,
                            myZeroOverOne, myOneOverZero, 0, 0,
-                           myOneOverOne );
+                           0 );
   myOneOverZero->ascendantLeft = myZeroOverOne;
   myOneOverZero->descendantLeft = myOneOverOne;
   myOneOverZero->inverse = myZeroOverOne;
