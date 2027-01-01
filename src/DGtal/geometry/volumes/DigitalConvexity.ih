@@ -29,6 +29,8 @@
 
 //////////////////////////////////////////////////////////////////////////////
 #include <array>
+#include "DGtal/geometry/volumes/EnvelopeByPeeling.h"
+#include "DGtal/geometry/volumes/EnvelopeByIntervalPeeling.h"
 #include <cstdint>
 #include "DGtal/geometry/volumes/TriangleCellStar.h"
 #include <cstdlib>
@@ -1046,6 +1048,33 @@ envelope( const LatticeSet& Z, EnvelopeAlgorithm algo ) const
   auto result = envelope( next, algo );
   ++myDepthLastFCE;
   return result;
+}
+
+//-----------------------------------------------------------------------------
+template <typename TKSpace>
+template <typename Compare>
+typename DGtal::DigitalConvexity<TKSpace>::PointRange
+DGtal::DigitalConvexity<TKSpace>::
+thinEnvelope( const PointRange& Z, ThinEnvelopeAlgorithm algo, const Compare& comp ) const
+{
+  if ( Z.size() < 2 ) return Z;
+  if constexpr ( dimension == 1 )
+    {
+      const auto [lo, hi] = std::minmax_element( Z.begin(), Z.end() );
+      PointRange result;
+      for ( auto p = *lo; ; ++p[ 0 ] )
+        {
+          result.push_back( p );
+          if ( p == *hi ) return result;
+        }
+    }
+  else
+    {
+      if ( algo == ThinEnvelopeAlgorithm::PEELING )
+        return EnvelopeByPeeling<Space>::make( Z.begin(), Z.end(), comp );
+      return EnvelopeByIntervalPeeling<Space>::make
+        ( Z.begin(), Z.end(), comp, algo == ThinEnvelopeAlgorithm::FORWARD );
+    }
 }
 
 //-----------------------------------------------------------------------------

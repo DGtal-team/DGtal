@@ -81,3 +81,9 @@ cleanup_target(glm-header-only "")
 cleanup_target(MarchingCube "")
 cleanup_target(IconFontCppHeaders "")
 cleanup_target(polyscope "")
+
+# Keep Polyscope's own headers ahead of system include directories that
+# may contain another installation. Its dependencies remain SYSTEM.
+if(polyscope_ADDED AND TARGET polyscope)
+  set_property(TARGET polyscope PROPERTY SYSTEM FALSE)
+endif()

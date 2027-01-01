@@ -1,0 +1,959 @@
+/**
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU Lesser General Public License as
+ *  published by the Free Software Foundation, either version 3 of the
+ *  License, or  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ **/
+
+/// @file EnvelopeByIntervalPeeling.ih
+/// Distance order and forward peeling for packed lattice sets.
+#pragma once
+#include <boost/multiprecision/cpp_int.hpp>
+#include <list>
+#include <map>
+#include <numeric>
+#include "DGtal/math/linalg/IntegerMatrixFunctions.h"
+
+namespace DGtal::detail::interval_peeling
+{
+
+  /// Rank exterior points by exact squared Euclidean distance to conv(input).
+  /// Use a minimum-norm active set so that even a hull with many vertices
+  /// never needs a table of all simplices. All weights have a common,
+  /// positive denominator, implicit in their sum.
+  template <class Space, class Internal>
+  struct DistancePriority
+  {
+    static constexpr Dimension D = Space::dimension;
+    using P                      = typename Space::Point;
+    using Z                      = boost::multiprecision::cpp_int;
+    using V                      = std::array<Z, D>;
+    using Weights                = std::array<Z, D + 1>;
+    using Sites                  = std::array<P, D + 1>;
+    /// Squared distance with a positive denominator.
+    struct Ratio
+    {
+      Z num, den;
+      bool operator<( const Ratio & b ) const
+      {
+        return num * b.den < b.num * den;
+      }
+    };
+
+    /// Inner product in unbounded integer arithmetic.
+    static Z dot( const V & a, const V & b )
+    {
+      Z s = 0;
+      for ( Dimension i = 0; i < D; ++i )
+        s += a[ i ] * b[ i ];
+      return s;
+    }
+    /// Coordinate difference with promotion before subtraction.
+    static V sub( const P & a, const P & b )
+    {
+      V r;
+      for ( Dimension i = 0; i < D; ++i )
+        r[ i ] = Z( a[ i ] ) - b[ i ];
+      return r;
+    }
+
+    /// Barycentric coordinates of the orthogonal projection onto aff(s).
+    /// Fraction-free elimination on the positive definite Gram matrix.
+    static Weights projectAffine( const P & p, const Sites & s, Dimension k )
+    {
+      Weights a{};
+      if ( !k )
+      {
+        a[ 0 ] = 1;
+        return a;
+      }
+      std::array<V, D> edge;
+      std::array<Weights, D> m;
+      for ( Dimension i = 0; i < k; ++i )
+        edge[ i ] = sub( s[ i + 1 ], s[ 0 ] );
+      for ( Dimension i = 0; i < k; ++i )
+      {
+        for ( Dimension j = 0; j < k; ++j )
+          m[ i ][ j ] = dot( edge[ i ], edge[ j ] );
+        m[ i ][ k ] = dot( edge[ i ], sub( p, s[ 0 ] ) );
+      }
+      Z last = 1;
+      for ( Dimension i = 0; i < k; ++i )
+      {
+        for ( Dimension j = i + 1; j < k; ++j )
+          for ( Dimension l = i + 1; l <= k; ++l )
+            m[ j ][ l ] =
+            ( m[ j ][ l ] * m[ i ][ i ] - m[ j ][ i ] * m[ i ][ l ] ) / last;
+        last = m[ i ][ i ];
+      }
+      a[ 0 ] = last;
+      for ( Dimension end = k; end > 0; --end )
+      {
+        const auto i = end - 1;
+        Z x          = last * m[ i ][ k ];
+        for ( Dimension j = i + 1; j < k; ++j )
+          x -= m[ i ][ j ] * a[ j + 1 ];
+        a[ i + 1 ] = x / m[ i ][ i ];
+        a[ 0 ] -= a[ i + 1 ];
+      }
+      return a;
+    }
+
+    /// Squared distance to a nonempty hull by successive affine projections.
+    static Ratio distance( const P & p, const std::vector<P> & vertices )
+    {
+      Sites s;
+      s[ 0 ] = vertices.front();
+      Weights w{};
+      w[ 0 ]      = 1;
+      Dimension k = 0;
+      for ( ;; )
+      {
+        // y is the current projection, r = sum(w) * (p-y).
+        V r{};
+        Z sum = 0;
+        for ( Dimension i = 0; i <= k; ++i )
+        {
+          sum += w[ i ];
+          for ( Dimension j = 0; j < D; ++j )
+            r[ j ] += w[ i ] * ( Z( p[ j ] ) - s[ i ][ j ] );
+        }
+        Z best         = 0;
+        const P * next = nullptr;
+        for ( const P & v : vertices )
+        {
+          Z h = dot( r, sub( v, s[ 0 ] ) );
+          if ( h > best )
+          {
+            best = h;
+            next = &v;
+          }
+        }
+        // r is orthogonal to the active affine span. If there is no
+        // improving site, (p-y).(v-y) <= 0 throughout the hull.
+        if ( !next )
+          return { dot( r, sub( p, s[ 0 ] ) ), sum };
+        // A strictly improving site increases affine rank. Each major
+        // iteration strictly decreases the distance, so no support repeats.
+        s[ ++k ] = *next;
+        w[ k ]   = 0;
+        for ( ;; )
+        {
+          auto a = projectAffine( p, s, k );
+          // Move toward a until a weight vanishes. The first blocking
+          // index minimizes w[i]/(-a[i]) among negative coefficients.
+          Dimension b = k + 1;
+          for ( Dimension i = 0; i <= k; ++i )
+            if ( a[ i ] < 0 && ( b > k || w[ i ] * a[ b ] > w[ b ] * a[ i ] ) )
+              b = i;
+          const bool feasible = b > k;
+          if ( feasible )
+            w = a;
+          else
+          {
+            const Z u = -a[ b ], v = w[ b ];
+            for ( Dimension i = 0; i <= k; ++i )
+              w[ i ] = u * w[ i ] + v * a[ i ];
+          }
+          Dimension n = 0;
+          for ( Dimension i = 0; i <= k; ++i )
+            if ( w[ i ] != 0 )
+            {
+              s[ n ] = s[ i ];
+              w[ n ] = w[ i ];
+              ++n;
+            }
+          k = n - 1;
+          if ( feasible )
+            break;
+        }
+      }
+    }
+
+    /// On a small planar box, scan the counterclockwise hull once. The
+    /// segment case visits both orientations. Comparing squared distances
+    /// takes at most 8 B^6 for spans <= B=1000, within signed 64 bits.
+    static Ratio planarDistance( const P & p, const std::vector<P> & x )
+    {
+      using I      = std::int64_t;
+      bool outside = false;
+      I num = 0, den = 1;
+      P a = x.back();
+      for ( const P & b : x )
+      {
+        const I u = b[ 0 ] - a[ 0 ], v = b[ 1 ] - a[ 1 ], s = p[ 0 ] - a[ 0 ],
+                t   = p[ 1 ] - a[ 1 ];
+        const I len = u * u + v * v, h = s * u + t * v, c = s * v - t * u;
+        outside = outside || c > 0;
+        I n = s * s + t * t, d = 1;
+        if ( h >= len )
+          n = ( s - u ) * ( s - u ) + ( t - v ) * ( t - v );
+        else if ( h > 0 )
+        {
+          n = c * c;
+          d = len;
+        }
+        if ( !n )
+          return { 0, 1 };
+        if ( !num || n * den < num * d )
+        {
+          num = n;
+          den = d;
+        }
+        a = b;
+      }
+      return outside ? Ratio{ num, den } : Ratio{ 0, 1 };
+    }
+
+    /// Index in the fixed order, defined only for exterior candidates.
+    std::map<P, std::size_t> rank;
+    /// Exterior candidates in decreasing distance order.
+    std::vector<P> order;
+
+    /// Build a fixed order after parallel peeling, breaking ties with cmp.
+    template <class Compare>
+    DistancePriority( const EnvelopeByIntervalPeeling<Space, Internal> & env,
+                      const Compare & cmp )
+    {
+      const auto x =
+      ConvexityHelper<D, typename Space::Integer,
+                      Internal>::computeConvexHullVertices( env.inputPoints(),
+                                                            false );
+      if ( x.empty() )
+        throw std::runtime_error( "Missing input hull vertices" );
+      bool planar = false;
+      if constexpr ( D == 2 && std::is_same_v<typename Space::Integer, int> )
+      {
+        P lo = x.front(), hi = lo;
+        for ( const auto & v : x )
+        {
+          lo = lo.inf( v );
+          hi = hi.sup( v );
+        }
+        planar = hi[ 0 ] - lo[ 0 ] <= 1000 && hi[ 1 ] - lo[ 1 ] <= 1000;
+      }
+      std::vector<std::pair<P, Ratio>> keys;
+      for ( const P p : env.envelopeIntervals() )
+      {
+        if ( env.isInInput( p ) )
+          continue;
+        auto value = planar ? planarDistance( p, x ) : distance( p, x );
+        // A lattice point in conv(input) can never become peelable.
+        if ( value.num != 0 )
+          keys.emplace_back( p, std::move( value ) );
+      }
+      std::sort( keys.begin(), keys.end(),
+                 [ & ]( const auto & a, const auto & b )
+                 {
+                   if ( b.second < a.second )
+                     return true;
+                   if ( a.second < b.second )
+                     return false;
+                   if ( cmp( a.first, b.first ) )
+                     return true;
+                   if ( cmp( b.first, a.first ) )
+                     return false;
+                   return a.first < b.first;
+                 } );
+      for ( const auto & item : keys )
+      {
+        rank.emplace( item.first, order.size() );
+        order.push_back( item.first );
+      }
+    }
+    /// Compare ranks, placing all protected and interior points last.
+    bool operator()( const P & a, const P & b ) const
+    {
+      auto i = rank.find( a ), j = rank.find( b );
+      if ( i == rank.end() )
+        return j == rank.end() && a < b;
+      return j == rank.end() || i->second < j->second;
+    }
+  };
+  /// Strict separation of a point from all other points in the rows.
+  /// Feasibility of (p-q).u >= 1. No floating point and no tolerance.
+  template <class P, int D>
+  struct VertexTest
+  {
+    static_assert( 2 <= D && D <= 4 );
+
+    using Z = std::int64_t;
+    using V = std::array<Z, D>;
+    using M = std::array<V, D>;
+    /// Independent active constraints in the separation problem.
+    M eq{};
+    /// Pivot columns of the current independent minor.
+    std::array<int, D> columns{};
+    /// Numerator of the current separating vector.
+    V num{};
+    /// Positive denominator of the current separating vector.
+    Z den = 1;
+    /// Differences from the query point to the other row extrema.
+    std::vector<V> constraints;
+
+    /// Surviving sites whose convex hull contains the candidate.
+    struct Certificate
+    {
+      /// Support points of the certificate.
+      std::array<P, D + 1> point{};
+      /// Number of witnesses, zero for an unknown verdict.
+      int size = 0;
+      /// Check that all witnesses are still present.
+      template <class Set>
+      bool valid( const Set & rows ) const
+      {
+        for ( int i = 0; i < size; ++i )
+          if ( !rows.contains( point[ i ] ) )
+            return false;
+        return size != 0;
+      }
+    };
+
+    /// Determinant of the leading square minor of order k.
+    static Z det( const M & a, int k )
+    {
+      if ( k == 1 )
+        return a[ 0 ][ 0 ];
+      if ( k == 2 )
+        return a[ 0 ][ 0 ] * a[ 1 ][ 1 ] - a[ 0 ][ 1 ] * a[ 1 ][ 0 ];
+      Z result = 0;
+      for ( int col = 0; col < k; ++col )
+      {
+        M minor{};
+        for ( int i = 1; i < k; ++i )
+          for ( int j = 0; j < k - 1; ++j )
+            minor[ i - 1 ][ j ] = a[ i ][ j + ( j >= col ) ];
+        result += ( col % 2 ? -1 : 1 ) * a[ 0 ][ col ] * det( minor, k - 1 );
+      }
+      return result;
+    }
+
+    /// The first k-1 columns give a nonsingular minor of the previous basis.
+    /// Extend it by one column, set the other coordinates to zero and solve.
+    bool intersection( int k )
+    {
+      M a{};
+      for ( int i = 0; i < k; ++i )
+        for ( int j = 0; j < k - 1; ++j )
+          a[ i ][ j ] = eq[ i ][ columns[ j ] ];
+      for ( int c = 0; c < D; ++c )
+      {
+        for ( int i = 0; i < k; ++i )
+          a[ i ][ k - 1 ] = eq[ i ][ c ];
+        const Z delta = det( a, k );
+        if ( !delta )
+          continue;
+        columns[ k - 1 ] = c;
+        num.fill( 0 );
+        den = delta < 0 ? -delta : delta;
+        for ( int j = 0; j < k; ++j )
+        {
+          M b = a;
+          for ( int i = 0; i < k; ++i )
+            b[ i ][ j ] = 1;
+          num[ columns[ j ] ] = ( delta < 0 ? -1 : 1 ) * det( b, k );
+        }
+        return true;
+      }
+      return false;
+    }
+
+    /// At failure, b is in the span of the k independent rows of eq.
+    /// Cramer's rule on the selected columns gives sum w_j eq_j = -den*b.
+    /// Each active row was introduced by a violated inequality, so the
+    /// dependence has nonnegative coefficients. Discard zeros.
+    void extract( int k, const V & b, const P & p, Certificate & out ) const
+    {
+      M a{};
+      for ( int i = 0; i < k; ++i )
+        for ( int j = 0; j < k; ++j )
+          a[ i ][ j ] = eq[ i ][ columns[ j ] ];
+      const Z delta = det( a, k );
+      if ( !delta )
+        throw std::logic_error( "singular active minor" );
+      auto append = [ & ]( const V & v )
+      {
+        auto q = p;
+        for ( int j = 0; j < D; ++j )
+          q[ j ] = int( Z( p[ j ] ) - v[ j ] );
+        out.point[ out.size++ ] = q;
+      };
+      append( b );
+      for ( int i = 0; i < k; ++i )
+      {
+        auto m = a;
+        for ( int j = 0; j < k; ++j )
+          m[ i ][ j ] = -b[ columns[ j ] ];
+        const Z w = ( delta > 0 ? 1 : -1 ) * det( m, k );
+        if ( w < 0 )
+          throw std::logic_error( "negative certificate coefficient" );
+        if ( w )
+          append( eq[ i ] );
+      }
+    }
+
+    /// Current witness satisfies the k active equations. If an inequality
+    /// fails, any feasible solution yields, along the joining segment, a
+    /// feasible point on the new boundary. Re-solve the prefix there.
+    template <bool Certify>
+    bool solve( int k, std::size_t end, const P & p, Certificate * out )
+    {
+      for ( std::size_t i = 0; i < end; ++i )
+      {
+        Z h = 0;
+        for ( int j = 0; j < D; ++j )
+          h += num[ j ] * constraints[ i ][ j ];
+        if ( h >= den )
+          continue;
+        if ( k < D )
+          eq[ k ] = constraints[ i ];
+        if ( k == D || !intersection( k + 1 ) )
+        {
+          if constexpr ( Certify )
+            extract( k, constraints[ i ], p, *out );
+          return false;
+        }
+        if ( !solve<Certify>( k + 1, i, p, out ) )
+          return false;
+      }
+      return true;
+    }
+    /// Return a vertex verdict or no value when a full hull is needed.
+    template <class Set>
+    std::optional<bool> operator()( const Set & rows, const P & p,
+                                    Certificate * out = nullptr )
+    {
+      if ( out )
+        out->size = 0;
+      // At most D!*10000^D for determinants and D*D!*10000^D for dot
+      // products, strictly below INT64_MAX. Defer larger spans to DGtal.
+      constraints.clear();
+      num.fill( 0 );
+      den          = 1;
+      const auto a = rows.axis();
+      for ( const auto & [ key, intervals ] : rows.data() )
+      {
+        const auto & row = intervals.data();
+        auto lo = row.front().first, hi = row.back().second;
+        auto q = key;
+        for ( int side = 0; side < 1 + ( lo != hi ); ++side )
+        {
+          q[ a ] = side ? hi : lo;
+          if ( q == p )
+            continue;
+          V v;
+          for ( int j = 0; j < D; ++j )
+          {
+            v[ j ] = Z( p[ j ] ) - q[ j ];
+            if ( v[ j ] < -10000 || v[ j ] > 10000 )
+              return std::nullopt;
+          }
+          constraints.push_back( v );
+          // Any initial vector works. Axial neighbours suggest the signs.
+          int axis = -1;
+          for ( int j = 0; j < D; ++j )
+            if ( v[ j ] != 0 )
+            {
+              if ( axis != -1 )
+              {
+                axis = -2;
+                break;
+              }
+              axis = j;
+            }
+          if ( axis >= 0 )
+            num[ axis ] = v[ axis ] > 0 ? 1 : -1;
+        }
+      }
+      // The current direction satisfies the first n constraints. Add the
+      // most violated remaining one (all right-hand sides are 1). Keep
+      // the recursive solver and its certificate extraction unchanged.
+      for ( std::size_t n = 0; n < constraints.size(); ++n )
+      {
+        Z best = den;
+        std::size_t selected = n;
+        for ( std::size_t i = n; i < constraints.size(); ++i )
+        {
+          Z h = 0;
+          for ( int j = 0; j < D; ++j )
+            h += num[ j ] * constraints[ i ][ j ];
+          if ( h < best )
+          {
+            best = h;
+            selected = i;
+          }
+        }
+        if ( best >= den )
+          return true;
+        std::swap( constraints[ n ], constraints[ selected ] );
+        const bool feasible = out ? solve<true>( 0, n + 1, p, out )
+                                  : solve<false>( 0, n + 1, p, nullptr );
+        if ( !feasible )
+          return false;
+      }
+      return true;
+    }
+  };
+  /// Search only non-axial directions. The original axial midpoint test
+  /// precedes this search. Integer bounds are those of
+  /// EnvelopeByIntervalPeeling.
+  template <class Point, int D>
+  struct DirectionSearch
+  {
+
+    /// Bounding box of the protected set.
+    Point lo{}, hi{};
+    /// Short primitive directions fitting the box.
+    std::vector<Point> candidates;
+
+    /// Mixed5 uses one representative of each primitive direction up to sign.
+    static const std::vector<std::pair<int, Point>> & directions()
+    {
+      static const auto list = []
+      {
+        std::vector<std::pair<int, Point>> r;
+        Point v{};
+        auto rec = [ & ]( auto & self, int i, int norm, int g ) -> void
+        {
+          if ( i == D )
+          {
+            if ( g == 1 && norm > 1 )
+              r.emplace_back( norm, v );
+            return;
+          }
+          for ( int x = g ? -2 : 0; x <= 2; ++x )
+            if ( norm + x * x <= 5 )
+            {
+              v[ i ] = x;
+              self( self, i + 1, norm + x * x, std::gcd( g, x ) );
+            }
+        };
+        rec( rec, 0, 0, 0 );
+        std::sort( r.begin(), r.end() );
+        return r;
+      }();
+      return list;
+    }
+
+    /// Filter directions once for this envelope.
+    explicit DirectionSearch( const std::vector<Point> & input )
+    {
+      lo = hi = input.front();
+      for ( const auto & p : input )
+      {
+        lo = lo.inf( p );
+        hi = hi.sup( p );
+      }
+      for ( const auto & item : directions() )
+        if ( fits( item.second ) )
+          candidates.push_back( item.second );
+    }
+    /// Check that two steps can fit within the input spans.
+    bool fits( const Point & v ) const
+    {
+      for ( int j = 0; j < D; ++j )
+        if ( 2 * std::abs( v[ j ] ) > hi[ j ] - lo[ j ] )
+          return false;
+      return true;
+    }
+    /// Extend a symmetric pair to a maximal segment through the candidate.
+    template <class Set, class Cert>
+    static bool find( const std::vector<Point> & directions, const Set & rows,
+                      const Point & p, Cert & cert )
+    {
+      for ( const auto & v : directions )
+      {
+        auto a = p - v, b = p + v;
+        if ( !rows.contains( a ) || !rows.contains( b ) )
+          continue;
+        while ( rows.contains( a - v ) )
+          a -= v;
+        while ( rows.contains( b + v ) )
+          b += v;
+        cert.point[ 0 ] = a;
+        cert.point[ 1 ] = b;
+        cert.size       = 2;
+        return true;
+      }
+      return false;
+    }
+    using Z = std::int64_t;
+
+    /// Primitive support direction with bounded coordinates.
+    using Normal = std::array<Z, D>;
+    /// Evaluate the integral support functional.
+    static Z dot( const Normal & n, const Point & p )
+    {
+      Z s = 0;
+      for ( int j = 0; j < D; ++j )
+        s += n[ j ] * Z( p[ j ] );
+      return s;
+    }
+    /// Support interval and squared geometric width along one normal.
+    struct Band
+    {
+      Normal n;
+      Z lo, hi;
+      double width2;
+    };
+    /// Compute the distinct non-axial support intervals.
+    static std::vector<Band> collect( const std::vector<Normal> & normals,
+                                      const std::vector<Point> & vertices )
+    {
+      if ( vertices.empty() )
+        return {};
+      std::vector<Normal> ns;
+      for ( auto n : normals )
+      {
+        Z g       = 0;
+        int first = -1, count = 0;
+        for ( int j = 0; j < D; ++j )
+          if ( n[ j ] )
+          {
+            if ( first < 0 )
+              first = j;
+            g = std::gcd( g, n[ j ] );
+            ++count;
+          }
+        if ( count < 2 )
+          continue; // already handled by box
+        if ( n[ first ] < 0 )
+          g = -g;
+        for ( auto & x : n )
+          x /= g;
+        ns.push_back( n );
+      }
+      std::sort( ns.begin(), ns.end() );
+      ns.erase( std::unique( ns.begin(), ns.end() ), ns.end() );
+      std::vector<Band> bands;
+      bands.reserve( ns.size() );
+      for ( const auto & n : ns )
+      {
+        Z a = dot( n, vertices[ 0 ] ), b = a;
+        for ( const auto & p : vertices )
+        {
+          Z x = dot( n, p );
+          a   = std::min( a, x );
+          b   = std::max( b, x );
+        }
+        double norm2 = 0;
+        for ( Z x : n )
+          norm2 += double( x ) * double( x );
+        bands.push_back(
+        { n, a, b, double( b - a ) * double( b - a ) / norm2 } );
+      }
+      return bands;
+    }
+    /// Squared length of a small candidate direction.
+    static Z square( const Point & v )
+    {
+      Z s = 0;
+      for ( auto x : v )
+        s += Z( x ) * x;
+      return s;
+    }
+    /// Order directions by length and then lexicographically.
+    static bool shorter( const Point & a, const Point & b )
+    {
+      auto x = square( a ), y = square( b );
+      return x == y ? a < b : x < y;
+    }
+    /// Compute and check a reduced basis of the tangent lattice.
+    static std::vector<std::vector<Z>> basis( const Normal & n )
+    {
+      std::vector<Z> normal( n.begin(), n.end() );
+      auto b = functions::computeOrthogonalLattice( normal );
+      if ( b.size() != D - 1 )
+        throw std::logic_error( "wrong tangent rank" );
+      functions::reduceBasisWithLLL( b, 0.99 );
+      for ( const auto & row : b )
+      {
+        Z dot = 0;
+        for ( int j = 0; j < D; ++j )
+        {
+          if ( row[ j ] < -1000000 || row[ j ] > 1000000 )
+            throw std::logic_error( "unexpectedly large tangent" );
+          dot += row[ j ] * n[ j ];
+        }
+        if ( dot )
+          throw std::logic_error( "incorrect tangent" );
+      }
+      return b;
+    }
+
+    /// Whether the additional directions have already been built.
+    bool ready = false;
+    /// Additional primitive tangent directions.
+    std::vector<Point> extra;
+    /// TangentCombinations supplements Mixed5 only on its first miss.
+    void tangents( const std::vector<Normal> & normals,
+                   const std::vector<Point> & vertices )
+    {
+      ready = true;
+      if ( normals.empty() || vertices.empty() )
+        return;
+      auto bands = collect( normals, vertices );
+      int bases  = 0;
+      std::sort(
+      bands.begin(), bands.end(), []( const Band & a, const Band & b )
+      { return a.width2 == b.width2 ? a.n < b.n : a.width2 < b.width2; } );
+      for ( const auto & band : bands )
+      {
+        if ( bases == 2 * D )
+          break;
+        // Guard the integer intermediates of DGtal's low-dimensional solver.
+        if ( std::any_of( band.n.begin(), band.n.end(),
+                          []( Z x ) { return x > 128 || x < -128; } ) )
+        {
+          continue;
+        }
+        const auto b = basis( band.n );
+        ++bases;
+        auto emit = [ & ]( Normal v )
+        {
+          Z g       = 0;
+          int first = -1;
+          for ( int j = 0; j < D; ++j )
+            if ( v[ j ] )
+            {
+              g = std::gcd( g, v[ j ] );
+              if ( first < 0 )
+                first = j;
+            }
+          if ( !g )
+            return;
+          if ( v[ first ] < 0 )
+            g = -g;
+          Point q{};
+          for ( int j = 0; j < D; ++j )
+            q[ j ] = int( v[ j ] / g );
+          if ( square( q ) <= 5 || !fits( q ) )
+            return;
+          extra.push_back( q );
+        };
+        auto visit = [ & ]( auto & self, int k, Normal v, bool nonzero ) -> void
+        {
+          if ( k == D - 1 )
+          {
+            if ( nonzero )
+              emit( v );
+            return;
+          }
+          for ( int f = nonzero ? -1 : 0; f <= 1; ++f )
+          {
+            Normal u = v;
+            for ( int j = 0; j < D; ++j )
+              u[ j ] += f * b[ k ][ j ];
+            self( self, k + 1, u, nonzero || f != 0 );
+          }
+        };
+        visit( visit, 0, Normal{}, false );
+      }
+      std::sort( extra.begin(), extra.end(), shorter );
+      extra.erase( std::unique( extra.begin(), extra.end() ), extra.end() );
+      // Test the two-step bound in every facet band. |v_j| <= 3e6.
+      std::erase_if( extra,
+                     [ & ]( const Point & v )
+                     {
+                       for ( const auto & b : bands )
+                         if ( 2 * std::abs( dot( b.n, v ) ) > b.hi - b.lo )
+                           return true;
+                       return false;
+                     } );
+    }
+  };
+} // namespace DGtal::detail::interval_peeling
+
+namespace DGtal
+{
+  template <class Space, class Internal>
+  template <class It, class Compare>
+  auto EnvelopeByIntervalPeeling<Space, Internal>::make( It b, It e,
+                                                         const Compare & cmp,
+                                                         bool forward )
+  -> PointRange
+  {
+    EnvelopeByIntervalPeeling env( b, e );
+    if ( env.input.size() < 2 )
+      return env.input;
+    constexpr bool local = ( d >= 2 && d <= 4 && std::is_same_v<Integer, int> );
+    for ( ;; )
+    {
+      // Retain normals only if the final parallel pass starts above the
+      // threshold.
+      if constexpr ( local && d >= 3 )
+      {
+        if ( forward && env.root.rows.size() >= tangentThreshold )
+        {
+          if ( !env.parallelPeelingWithFacets() )
+            break;
+          continue;
+        }
+      }
+      if ( !env.parallelPeeling() )
+        break;
+    }
+    const detail::interval_peeling::DistancePriority<Space, Internal> priority(
+    env, cmp );
+    if constexpr ( local )
+    {
+      if ( forward )
+      {
+        env.peelForward( priority, std::is_same_v<Compare, std::less<Point>> );
+        return env.envelopePoints();
+      }
+    }
+    while ( env.sequentialPeeling( std::cref( priority ) ) )
+    {
+    }
+    return env.envelopePoints();
+  }
+
+  template <class Space, class Internal>
+  template <class Priority>
+  void EnvelopeByIntervalPeeling<Space, Internal>::peelForward(
+  const Priority & priority, bool lexicographic )
+  {
+    using Test   = detail::interval_peeling::VertexTest<Point, d>;
+    using Search = detail::interval_peeling::DirectionSearch<Point, d>;
+    using Cert   = typename Test::Certificate;
+    using Q      = typename SpaceND<d - 1, Integer>::Point;
+    // Indices into priority.order stay fixed when a candidate is deleted.
+    std::list<std::size_t> active;
+    std::vector<Cert> certificates( priority.order.size() );
+    for ( std::size_t i = 0; i < priority.order.size(); ++i )
+      active.push_back( i );
+    if ( active.empty() )
+      return;
+    PointRange previous;
+    Search search( input );
+    Test test;
+    std::array<std::map<Q, bool>, d> cache;
+    auto projectedVertex = [ & ]( auto & child, Dimension i, const Q & q )
+    {
+      if constexpr ( d == 4 )
+      {
+        auto & table = cache[ i ];
+        if ( auto it = table.find( q ); it != table.end() )
+          return it->second;
+        detail::interval_peeling::VertexTest<Q, 3> projected;
+        if ( auto answer = projected( child.rows, q ) )
+        {
+          table.emplace( q, *answer );
+          return *answer;
+        }
+      }
+      const auto & v = child.hull();
+      return std::binary_search( v.begin(), v.end(), q );
+    };
+    auto propagate = [ & ]( const Cert & c )
+    {
+      // Every lattice site strictly between the witnesses is a nonvertex.
+      if ( c.size != 2 )
+        return;
+      Point step = c.point[ 1 ] - c.point[ 0 ];
+      int g      = 0;
+      for ( auto x : step )
+        g = std::gcd( g, x );
+      if ( g <= 2 )
+        return;
+      for ( auto & x : step )
+        x /= g;
+      for ( Point q = c.point[ 0 ] + step; q != c.point[ 1 ]; q += step )
+      {
+        auto it = priority.rank.find( q );
+        if ( it != priority.rank.end() &&
+             !certificates[ it->second ].valid( root.rows ) )
+          certificates[ it->second ] = c;
+      }
+    };
+    for ( ;; )
+    {
+      auto pos = active.begin();
+      for ( ; pos != active.end(); ++pos )
+      {
+        const Point & p = priority.order[ *pos ];
+        Cert & c        = certificates[ *pos ];
+        if ( c.valid( root.rows ) )
+          continue;
+        c.size      = 0;
+        bool lifted = false;
+        if ( !root.projectionsPermit( p, d, &lifted, projectedVertex ) )
+          continue;
+        // Convexity of distance forces all points of a convex combination
+        // attaining its maximum to tie. The lexicographically first maximum
+        // is therefore extreme. This need not hold for a user comparator.
+        if ( lexicographic && pos == active.begin() )
+          break;
+        // A projected vertex with a unique preimage lifts to a vertex.
+        // Previously known vertices remain extreme under deletions.
+        if ( lifted ||
+             std::binary_search( previous.begin(), previous.end(), p ) )
+          break;
+        if ( !root.cachedVertices )
+        {
+          for ( Dimension i = 0; i < d; ++i )
+          {
+            const Point e = Point::base( i );
+            if ( root.rows.contains( p - e ) && root.rows.contains( p + e ) )
+            {
+              c.point[ 0 ] = p - e;
+              c.point[ 1 ] = p + e;
+              c.size       = 2;
+              break;
+            }
+          }
+          if ( c.size )
+            continue;
+          if ( !Search::find( search.candidates, root.rows, p, c ) &&
+               !facetNormals.empty() )
+          {
+            if ( !search.ready )
+              search.tangents( facetNormals, previous );
+            Search::find( search.extra, root.rows, p, c );
+          }
+          if ( !c.size )
+          {
+            auto answer = test( root.rows, p, &c );
+            if ( answer && *answer )
+              break;
+          }
+          if ( c.size )
+          {
+            propagate( c );
+            continue;
+          }
+        }
+        // Initial cached hull, or a span outside the exact solver's range.
+        const auto & v = root.hull();
+        if ( std::binary_search( v.begin(), v.end(), p ) )
+          break;
+      }
+      if ( pos == active.end() )
+        return;
+      const auto & p = priority.order[ *pos ];
+      if ( root.cachedVertices )
+        previous = std::move( *root.cachedVertices );
+      if constexpr ( d == 4 )
+      {
+        for ( Dimension i = 0; i < d; ++i )
+        {
+          auto e = Point::base( i );
+          if ( !root.rows.contains( p - e ) && !root.rows.contains( p + e ) )
+            cache[ i ].clear();
+        }
+      }
+      root.eraseVertex( p );
+      active.erase( pos );
+    }
+  }
+} // namespace DGtal

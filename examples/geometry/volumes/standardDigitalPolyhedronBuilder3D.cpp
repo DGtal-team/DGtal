@@ -44,9 +44,10 @@ standardDigitalPolyhedronBuilder3D ../examples/samples/lion-tri.obj 0.5 31
 \endverbatim
 
    The last parameter specifies whether you want to see vertices (1)
-   in black, edges common to both faces (2) in magenta, part of edges
-   that are only on one face (4) and (8) (red on one side, blue on the
-   other) and faces (16) in grey, or any combination.
+   in black, common edge points (2) in magenta, positive (4) and
+   negative (8) edge points in blue and red, respectively, and faces
+   (16) in grey, or any combination. Use 0 for counts only. In Polyscope,
+   toggle the selected edge grids together or individually.
 
 <table>
 <tr><td>
@@ -62,10 +63,12 @@ standardDigitalPolyhedronBuilder3D ../examples/samples/lion-tri.obj 0.5 31
 
 ///////////////////////////////////////////////////////////////////////////////
 #include <iostream>
-#include <queue>
+#include <algorithm>
+#include <vector>
 #include "DGtal/base/Common.h"
 #include "DGtal/helpers/StdDefs.h"
 #include "DGtal/io/viewers/PolyscopeViewer.h"
+#include "polyscope/polyscope.h"
 #include "DGtal/shapes/Shapes.h"
 #include "DGtal/shapes/SurfaceMesh.h"
 #include "DGtal/io/readers/SurfaceMeshReader.h"
@@ -125,7 +128,7 @@ int main( int argc, char** argv )
   trace.info() << "\tComputes a digital polyhedron from an OBJ file" << std::endl;
   trace.info() << "\t- input.obj: choose your favorite mesh" << std::endl;
   trace.info() << "\t- h [==1]: the digitization gridstep" << std::endl;
-  trace.info() << "\t- view [==31]: display vertices(1), common edges(2), positive side f edges(4), negative side f edges (8), faces(16)" << std::endl;
+  trace.info() << "\t- view [==31]: display vertices(1), common edges(2), positive edges(4), negative edges(8), faces(16), counts only(0)" << std::endl;
   string filename = examplesPath + "samples/lion.obj";
   std::string  fn = argc > 1 ? argv[ 1 ]         : filename; //< vol filename
   double        h = argc > 2 ? atof( argv[ 2 ] ) : 1.0;
@@ -139,9 +142,6 @@ int main( int argc, char** argv )
       trace.error() << "Unable to read obj file : " << fn << std::endl;
       return 1;
     }
-
-  typedef PolyscopeViewer<Space,KSpace> MViewer;
-  MViewer viewer;
 
   Point lo(-500,-500,-500);
   Point up(500,500,500);
@@ -237,42 +237,45 @@ int main( int argc, char** argv )
   trace.info() << "#face     points=" << face_points.size() << std::endl;
   trace.info() << "#total    points=" << total << std::endl;
 
-  // display everything
-  Color colors[] =
-    { Color::Black, Color::Blue, Color::Red,
-      Color::Magenta, Color( 200, 200, 200 ) };
-  if ( view & 0x1 )
+  if ( view == 0 ) return 0;
+  PolyscopeViewer<Space,KSpace> viewer;
+  if ( ( view & 0x1 ) && !vertex_points.empty() )
     {
-      viewer.drawColor( colors[ 0 ] );
-      viewer.drawColor( colors[ 0 ] );
-      for ( auto p : vertices ) viewer << p;
-    }
-  if ( view & 0x2 )
-    {
-      viewer.drawColor( colors[ 3 ] );
-      viewer.drawColor( colors[ 3 ] );
-      for ( auto p : final_arc_points ) viewer << p;
-    }
-  if ( view & 0x4 )
-    {
-      viewer.drawColor( colors[ 1 ] );
-      viewer.drawColor( colors[ 1 ] );
-      for ( auto p : pos_edge_points ) viewer << p;
-    }
-  if ( view & 0x8 )
-    {
-      viewer.drawColor( colors[ 2 ] );
-      viewer.drawColor( colors[ 2 ] );
-      for ( auto p : neg_edge_points ) viewer << p;
-    }
-  if ( view & 0x10 )
-    {
-      viewer.drawColor( colors[ 4 ] );
-      viewer.drawColor( colors[ 4 ] );
-      for ( auto p : face_points ) viewer << p;
+      // Rounded mesh vertices may coincide. A sparse grid requires unique cells.
+      vertex_points.erase( std::unique( vertex_points.begin(), vertex_points.end() ),
+                           vertex_points.end() );
+      viewer.drawColor( Color::Black );
+      viewer.draw( vertex_points, "0D - Vertices" );
     }
 
-  viewer.show();
+  // Keep the three edge colours and allow a single toggle for all of them.
+  std::vector<std::string> edgeGrids;
+  auto drawEdges = [&]( int mask, const PointRange& points, const Color& color,
+                        const std::string& name )
+    {
+      if ( !( view & mask ) || points.empty() ) return;
+      viewer.drawColor( color );
+      edgeGrids.push_back( viewer.draw( points, name ) );
+    };
+  drawEdges( 0x2, final_arc_points, Color::Magenta, "Common" );
+  drawEdges( 0x4, pos_edge_points,  Color::Blue,    "Positive side" );
+  drawEdges( 0x8, neg_edge_points,  Color::Red,     "Negative side" );
+  if ( ( view & 0x10 ) && !face_points.empty() )
+    {
+      viewer.drawColor( Color( 200, 200, 200 ) );
+      viewer.draw( face_points, "2D - Faces" );
+    }
+
+  // Register the grids once before attaching them to the Polyscope group.
+  viewer.renderNewData();
+  if ( !edgeGrids.empty() )
+    {
+      auto* edges = polyscope::createGroup( "1D - Edges" );
+      edges->setHideDescendantsFromStructureLists( true );
+      for ( const auto& name : edgeGrids )
+        polyscope::getSparseVolumeGrid( name )->addToGroup( *edges );
+    }
+  polyscope::show();
   return 0;
 
 }

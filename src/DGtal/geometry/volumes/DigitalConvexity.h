@@ -42,6 +42,7 @@
 // Inclusions
 #include <algorithm>
 #include <iostream>
+#include <functional>
 #include <type_traits>
 #include <utility>
 #include <list>
@@ -919,6 +920,34 @@ namespace DGtal
     /// @return the fully convex envelope of @a Z in natural point order.
     PointRange envelope( const LatticeSet& Z,
                          EnvelopeAlgorithm algo = EnvelopeAlgorithm::DIRECT ) const;
+
+    /// Algorithms for computing a thin envelope with parallel peeling.
+    enum class ThinEnvelopeAlgorithm
+      {
+        PEELING,  ///< Rebuild the projections and order by the given comparator.
+        INTERVAL, ///< Cache packed projections and use decreasing distance first.
+        FORWARD   ///< Also reuse extremality tests and nonvertex certificates.
+      };
+
+    /// Computes a thin envelope of @a Z by controlled peeling.
+    /// @see @ref dgtal_envelope_thin
+    /// @tparam Compare Strict weak ordering of lattice points.
+    /// @param Z Lattice points, possibly unsorted, repeated or empty.
+    /// @param algo Peeling algorithm. FORWARD uses the interval implementation
+    /// outside dimensions 2 to 4 with int coordinates.
+    /// @param comp Sequential removal order for PEELING, or tie-breaker for
+    /// equal distances to conv(Z) for INTERVAL and FORWARD. Any remaining
+    /// ties are resolved lexicographically.
+    /// @return A fully convex superset, minimal for inclusion, in natural
+    /// point order. Different removal orders may yield different sets.
+    /// @pre The doubled coordinates with unit offsets and all polytope
+    /// coefficients must fit in Integer, and hull predicates in int64_t.
+    /// @throws std::overflow_error If the doubled grid is out of range.
+    /// This operation leaves depthLastEnvelope() unchanged.
+    template <typename Compare = std::less<Point>>
+    PointRange thinEnvelope( const PointRange& Z,
+                             ThinEnvelopeAlgorithm algo = ThinEnvelopeAlgorithm::FORWARD,
+                             const Compare& comp = Compare() ) const;
 
     /// Computes the fully convex envelope of \a Z relative to fully
     /// convex digital set \a Y, i.e. \f$ FC^*_Y(Z):=FC_Y(FC_Y( \ldots

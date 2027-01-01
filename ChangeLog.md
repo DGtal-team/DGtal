@@ -7,6 +7,7 @@
   - Add saturated affine lattice bases and unimodular row reduction for exact projection and lifting of integer points. (Jacques-Olivier Lachaud, [#1866](https://github.com/DGtal-team/DGtal/pull/1866))
 
 - *Geometry*
+  - Add thin envelopes with three controlled peeling algorithms to DigitalConvexity and a choice of four digital polyhedron models to digitalPolyhedronBuilder3D. (Jacques-Olivier Lachaud)
   - Speed up 2D and 3D lattice convex hulls with automatic planar and slice-based algorithms. Improve QuickHull for non-simplicial facets and support incremental point batches. (Jacques-Olivier Lachaud, [#1866](https://github.com/DGtal-team/DGtal/pull/1866))
   - Compute, count and export lower-dimensional lattice hulls in their affine span. Generalize open and closed segment and triangle constructors and deprecate the legacy triangle entry points. (Jacques-Olivier Lachaud, [#1866](https://github.com/DGtal-team/DGtal/pull/1866))
   - Accelerate full subconvexity and coverage tests for lattice segments and triangles with direct cell inclusion queries and an optional shortcut for open targets. (Jacques-Olivier Lachaud, [#1866](https://github.com/DGtal-team/DGtal/pull/1866))

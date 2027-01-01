@@ -6,7 +6,7 @@ namespace DGtal {
 
 /**
 
-@page moduleEnvelope Fully convex envelope, relative fully convex envelope and digital polyhedra
+@page moduleEnvelope Fully convex envelopes, thin envelopes and digital polyhedra
 
 @writers Jacques-Olivier Lachaud
 
@@ -25,7 +25,7 @@ envelope operation is useful to build digital polyhedra.
 [TOC]
 
 The following programs are related to this documentation:
-\ref testDigitalConvexity.cpp,
+\ref testDigitalConvexity.cpp, \ref testThinEnvelope.cpp,
 \ref geometry/volumes/digitalPolyhedronBuilder3D.cpp,
 \ref geometry/volumes/standardDigitalPolyhedronBuilder3D.cpp .
 
@@ -94,7 +94,8 @@ intermediate steps, which can be useful in some contexts.
 \b Envelope \b operations
 - DigitalConvexity::envelope builds the fully convex envelope of any digital set.
 - DigitalConvexity::relativeEnvelope builds the relative fully convex envelope of any digital set relative to another fully convex set \f$ Y \f$. One variant takes as input for \f$ Y \f$ a set of lattice points; another variant takes a predicate for defining \f$ Y \f$. The second variant is useful when \f$ Y \f$ is infinite or can be quickly defined with a function, like arithmetic planes.
-- DigitalConvexity::depthLastEnvelope gives the number of \f$ \mathrm{FC} \f$ iterations in the last call to an envelope operation.
+- DigitalConvexity::thinEnvelope builds a thin envelope by controlled peeling (see \ref dgtal_envelope_thin).
+- DigitalConvexity::depthLastEnvelope gives the number of \f$ \mathrm{FC} \f$ iterations in the last call to DigitalConvexity::envelope or DigitalConvexity::relativeEnvelope. Peeling leaves this count unchanged.
 
 \b Intermediate \b computations
 - DigitalConvexity::FC computes the operation \f$ \mathrm{FC}(Z):=\mathrm{Extr}(\mathrm{Skel}(\mathrm{Star}(\mathrm{CvxH}(Z)))) \f$, for \f$ Z \f$ a digital set.
@@ -127,6 +128,183 @@ You may switch from one representation to the other as follows:
 
 
 
+@section dgtal_envelope_thin Thin envelopes by controlled peeling
+
+A thin envelope of a finite set \f$Y\subset\mathbb{Z}^d\f$ is a fully
+convex superset of \f$Y\f$ that is minimal for inclusion. It depends on
+the removal order. In particular, minimality does not imply uniqueness
+or minimum cardinality. DigitalConvexity::thinEnvelope implements
+Definition 21 of \cite feschet_2026_jmiv with the parallel phase enabled.
+
+Let \f$K=\mathrm{conv}(Y)\f$ and \f$H=[-1/2,1/2]^d\f$. Start from
+\f$X=(K\oplus H)\cap\mathbb{Z}^d\f$. Protect all points of \f$Y\f$
+and apply the following two phases.
+
+1. In parallel, remove all unprotected vertices of \f$\mathrm{conv}(X)\f$
+   that have a nonvertex neighbour in \f$X\f$ along every coordinate
+   axis. Either sign is allowed. All witnesses survive the pass. Repeat
+   until this criterion removes no point.
+2. In priority order, remove the first unprotected vertex whose deletion
+   preserves full convexity. Restart at the highest priority after each
+   deletion. Stop when no such vertex remains.
+
+For the sequential test, a projection along an axis is unchanged if
+the vertex has a neighbour along that axis. Otherwise its projected
+image must itself be peelable. Recursion over decreasing axis indices
+checks each required coordinate subspace only once per candidate.
+
+The result \f$E\f$ contains \f$Y\f$ and satisfies
+\f[
+  K \subseteq \mathrm{conv}(E) \subseteq K\oplus H .
+\f]
+Thus the two convex hulls are at Hausdorff distance at most
+\f$1/2\f$ in the infinity norm. A fully convex input is unchanged.
+The empty set has empty envelope. See Theorems 20 and 23 of
+\cite feschet_2026_jmiv for the peeling and proximity properties.
+
+@subsection dgtal_thin_algorithms Choosing the algorithm and point order
+
+\code{.cpp}
+#include "DGtal/helpers/StdDefs.h"
+#include "DGtal/geometry/volumes/DigitalConvexity.h"
+
+using DC = DGtal::DigitalConvexity<DGtal::Z2i::KSpace>;
+using Algorithm = DC::ThinEnvelopeAlgorithm;
+DC dc( { -10, -10 }, { 10, 10 } );
+DC::PointRange Y{ { 0, 0 }, { 5, 4 } };
+auto classic = dc.thinEnvelope( Y, Algorithm::PEELING );
+auto packed  = dc.thinEnvelope( Y, Algorithm::INTERVAL );
+auto forward = dc.thinEnvelope( Y ); // FORWARD by default
+auto reverse = []( const auto& a, const auto& b ) { return b < a; };
+auto other   = dc.thinEnvelope( Y, Algorithm::FORWARD, reverse );
+\endcode
+
+- \c PEELING uses EnvelopeByPeeling. Each pass rebuilds the hull and
+  its coordinate projections on explicit point sets. The comparator
+  directly specifies which admissible vertex to remove first.
+- \c INTERVAL uses EnvelopeByIntervalPeeling. It packs lattice fibres
+  into intervals and caches the projected sets and hulls until they
+  change. It first orders candidates by decreasing Euclidean distance
+  to the fixed hull \f$K\f$, then uses the comparator for equal distances.
+- \c FORWARD uses the same order and packed representation as \c INTERVAL.
+  It visits exterior points in this fixed order. A singleton fibre
+  above a projected vertex certifies extremality. Conversely, two
+  surviving segment endpoints certify every strictly intermediate
+  lattice point as a nonvertex. An incremental separation test handles
+  unresolved candidates and supplies reusable witnesses on failure.
+  A certificate expires when one of its witnesses disappears.
+
+The comparator must be a strict weak ordering. Remaining ties are
+resolved lexicographically. All algorithms accept unsorted input with
+duplicates and return distinct points in lexicographic order. In the
+example, \c classic contains \f$(3,3)\f$ and \f$(4,4)\f$, whereas
+\c packed and \c forward contain \f$(3,2)\f$ and \f$(4,3)\f$.
+For \f$Y=\{(0,0),(2,1)\}\f$, reversing the comparator changes the
+middle point from \f$(1,1)\f$ to \f$(1,0)\f$ in all three modes.
+
+In dimensions 2 through 4 with \c int coordinates, \c FORWARD first
+tries primitive directions of squared norm at most five (Mixed5). In
+3D and 4D, if at least 512 points remain after parallel peeling, it also
+tries combinations of reduced tangent vectors from the last hull
+(TangentCombinations). This threshold is a heuristic. Each segment is
+checked against the current set. The choice of directions only changes
+the work needed to certify the result. For other coordinate types and
+higher dimensions, \c FORWARD uses the interval algorithm. In 1D the
+answer is the integer interval between the extreme input points.
+
+Distances are compared exactly as ratios of integers. The construction
+uses a doubled grid. As with other integer hull operations, the
+coordinates, polytope coefficients and intermediate hull predicates
+must fit their respective integer types.
+
+@subsection dgtal_thin_separation How FORWARD tests a candidate vertex
+
+When the cheaper tests are inconclusive, \c FORWARD looks for a vector
+\f$u\f$ that exposes the candidate \f$p\f$ as the unique maximizer of
+a linear form on the current set \f$X\f$. Since \f$X\f$ is finite, a
+strictly separating vector can be scaled to satisfy
+\f[
+  \langle u,p-q\rangle \geq 1
+  \qquad \text{for every } q\in X\setminus\{p\}.
+\f]
+For each packed fibre, the solver uses its endpoints other than
+\f$p\f$. If \f$p\f$ lies strictly inside its own fibre, the two endpoints
+already certify that it is a nonvertex. Otherwise, strict separation
+from the other endpoints implies strict separation from all remaining
+sites by linearity. The vector can then be rescaled if needed.
+
+The solver maintains a vector satisfying the constraints selected so far.
+It scans the remaining endpoints for the smallest
+\f$\langle u,p-q\rangle\f$. If all values are at least one, \f$p\f$
+is a vertex. Otherwise the solver adds the most violated constraint and
+updates the vector. All right-hand sides are one, so the comparison uses
+integer dot products with the numerator of \f$u\f$ and its common positive
+denominator.
+
+If the selected inequalities are infeasible, the solver can certify that
+\f$p\f$ belongs to the convex hull of at most \f$d+1\f$ other points.
+While these witnesses remain, \f$p\f$ cannot become a vertex. If the
+coordinate differences exceed the safe range for the integer solver,
+\c FORWARD falls back to a hull computation.
+
+This internal choice of constraints leaves the candidate order and the
+user's tie-breaking comparator unchanged. Removing a vertex still
+requires the projection tests to succeed.
+
+@subsection dgtal_thin_speed End-to-end speedups
+
+The first table compares complete calls to DigitalConvexity::thinEnvelope
+with the default comparator. Times are median CPU milliseconds per batch
+over three passes, with the order of the algorithms rotated. Each call
+includes construction of the initial set, both peeling phases, distance
+ordering where applicable and extraction of the result. The first two
+speedups use \c PEELING as the baseline. The last column compares the
+two methods that use the same removal order.
+
+| Batch | Cases | PEELING (ms) | INTERVAL (ms) | FORWARD (ms) | INTERVAL speedup | FORWARD speedup | FORWARD vs INTERVAL |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2D random, side 19 | 1000 | 189.49 | 30.67 | 23.28 | 6.18x | 8.14x | 1.32x |
+| 2D random, side 40 | 1200 | 543.50 | 75.03 | 67.83 | 7.24x | 8.01x | 1.11x |
+| 2D random, side 70 | 300 | 624.39 | 48.42 | 35.88 | 12.90x | 17.40x | 1.35x |
+| 3D random, side 19 | 1000 | 35920.09 | 29189.67 | 5295.09 | 1.23x | 6.78x | 5.51x |
+| 3D oblique triangles and tetrahedra | 72 | 13343.33 | 6485.04 | 960.17 | 2.06x | 13.90x | 6.75x |
+| 4D random, side 4 | 100 | 7862.62 | 5385.63 | 556.45 | 1.46x | 14.13x | 9.68x |
+
+The two accelerated algorithms returned identical sets on all 3672
+inputs. \c PEELING may produce a different thin envelope because it uses
+the comparator directly.
+
+@subsubsection dgtal_thin_constraint_order Effect of constraint order within FORWARD
+
+We also timed the complete \c FORWARD computation with
+two versions of the same solver. The first processes fibre endpoints in
+storage order. The second selects the most violated constraint at each
+step. Each speedup is the ratio of the two median batch CPU times, with
+seven passes in 2D and four in 3D and 4D. Both versions returned the same
+envelope on every input.
+
+| Batch | Cases | Storage order (ms) | Most violated first (ms) | Speedup |
+| :--- | ---: | ---: | ---: | ---: |
+| 2D random, side 19 | 1000 | 42.92 | 41.19 | 1.04x |
+| 2D random, side 40 | 1200 | 119.18 | 110.99 | 1.07x |
+| 2D random, side 70 | 300 | 77.40 | 67.44 | 1.15x |
+| 3D random, side 19 | 1000 | 6063.34 | 4501.62 | 1.35x |
+| 3D oblique triangles and tetrahedra | 72 | 5757.80 | 1212.12 | 4.75x |
+| 4D random, side 4 | 100 | 427.55 | 433.22 | 0.99x |
+| 4D random, side 10 | 40 | 6445.43 | 1728.84 | 3.73x |
+
+On the oblique 3D inputs, selecting the most violated constraint saves
+enough recursive work to offset the extra scans. On the small 4D box,
+the two versions take about the same time. In 2D the solver is rarely
+called and the differences are small relative to run-to-run variation.
+
+Both experiments used GCC 14.2, C++20, \c -O2 and \c -DNDEBUG on a shared
+Xeon Platinum 8573C. Each call ran on one thread. Random batches contain
+between \f$d\f$ and \f$d+2\f$ input sites per case, except for the 2D
+box of side 70, which has two to five. Coordinates of the oblique
+triangles and tetrahedra range from -16 to 16. Compare times within
+each row, since the two experiments were run separately.
+
 @section dgtal_envelope_sec2 Digital polyhedra
 
 Envelopes and relatives provide a very neat and unambiguous way to
@@ -146,7 +324,7 @@ vertices. This is illustrated below for a triangle defined by three vertices.
 
 \image html digital-facet.jpg "Illustration of generic, standard and naive digital facet with 3 vertices. Vertices are in black, edges are in black and grey, triangle is black, grey and white." width=70%
 
-From any polydron defined by its vertices and the combinatorics of its
+From any polyhedron defined by its vertices and the combinatorics of its
 facets, we can thus build several well-defined digital polyhedra, that
 are valid for any digitization step \a h and any dimension:
 
@@ -154,9 +332,11 @@ are valid for any digitization step \a h and any dimension:
    resolution, i.e. if the vertex has real position \f$ x \f$, then
    its digital position is \f$ x^* := \mathrm{round}(x/h) \f$.
 
-2. Choose if you wish to build a generic, standard or naive
-   polyhedron, then digitize each facet (or edges) as the (relative or
-   not) fully convex envelope of its digitized vertices.
+2. Choose a generic, standard, naive or thin model. In the thin model,
+   apply DigitalConvexity::thinEnvelope separately to the digitized
+   vertices of each facet and each edge. No supporting plane is needed.
+   For standard and naive models, check the median plane of each
+   digitized facet and construct edge traces relative to that facet.
 
 This is illustrated below in 3D at two different resolutions.
 
@@ -164,9 +344,24 @@ This is illustrated below in 3D at two different resolutions.
 \image html digital-lion-1.jpg "Illustration of standard digital polyhedron of lion-tri.obj polyhedron at two different resolutions. Each facet is planar." width=70%
 \image html digital-lion-oo.jpg "Illustration of naive digital polyhedron of lion-tri.obj polyhedron at two different resolutions. Each facet is planar." width=70%
 
-The digital polyhedron is guaranteed to cover all the faces and
-presents inclusions relations between facets and incident cells. The whole code for building digital polyhedra is given in examples \ref geometry/volumes/digitalPolyhedronBuilder3D.cpp and \ref geometry/volumes/standardDigitalPolyhedronBuilder3D.cpp .
+The example \ref geometry/volumes/digitalPolyhedronBuilder3D.cpp accepts
+a model after the display mask. The default is \c generic. The mask is
+the sum of 1 for vertices, 2 for edges and 4 for facets. Use 0 for
+counts without opening the viewer.
 
+\verbatim
+digitalPolyhedronBuilder3D examples/samples/lion-tri.obj 2 7 thin
+digitalPolyhedronBuilder3D examples/samples/lion-tri.obj 2 0 naive
+\endverbatim
+
+For \c standard and \c naive, triangulate the mesh if the rounded
+vertices of a face leave its median plane. The example uses a symmetric
+standard slab and a half-open naive slab, and displays the union of
+the two incident edge traces. See also
+\ref geometry/volumes/standardDigitalPolyhedronBuilder3D.cpp.
+Independent thin envelopes need not preserve incidences by inclusion.
+The displayed classes count a shared point only once, giving precedence
+to vertices and then to edges.
 
 */
 }
