@@ -3,17 +3,24 @@
 ## Changes
 
 - *Python*
+  - (DEV) Python 3.15 support: upgrading pybind11 to v3.1.0 and cibuildwheel to 4.4.0. Python 3.9 is now the minimum version for the bindings (David Coeurjolly, [#1870](https://github.com/DGtal-team/DGtal/pull/1870)).
   - Add quantities with one randomized value per site to display the L1 and L2 Voronoi diagrams in `distanceTransform.py`.
   - New python example,  `distanceTransform.py`, computing L1 and L2 distance transforms of a vol file (David Coeurjolly, [#1856](https://github.com/DGtal-team/DGtal/pull/1856)).
 
 - *Geometry*
   - `getDirectionToClosestSite` has been renamed `getClosestSite` in the geometry Shortcuts (David Coeurjolly, [#1869](https://github.com/DGtal-team/DGtal/pull/1869))
 
+- *IO*
+  - Upgrading polyscope backend to 2.7.0 (David Coeurjolly, [#1870](https://github.com/DGtal-team/DGtal/pull/1870))
+
 ## BugFixes
 
+- *Arithmetic*
+  - Fix reads of uninitialized pointers in the `SternBrocot` constructor (David Coeurjolly, [#1870](https://github.com/DGtal-team/DGtal/pull/1870))
+
 - *Project*
-  - (DEV) During the `make install`, only necessary boost files are now copied (David Coeurjolly,  [#1854](https://github.com/DGtal-team/DGtal/pull/1854))
- (Bertrand Kerautret,  [#1861](https://github.com/DGtal-team/DGtal/pull/1861))
+  - (DEV) Github Actions now use `ubuntu-latest` and Python 3.15 (David Coeurjolly, [#1870](https://github.com/DGtal-team/DGtal/pull/1870)).
+  - (DEV) During the `make install`, only necessary boost files are now copied (David Coeurjolly,  [#1854](https://github.com/DGtal-team/DGtal/pull/1854)) (Bertrand Kerautret,  [#1861](https://github.com/DGtal-team/DGtal/pull/1861))
 
 - *Documentation*
   - Fix doxygen documentation warnings (Jacques-Olivier Lachaud, [#1865](https://github.com/DGtal-team/DGtal/pull/1865))
@@ -27,7 +34,9 @@
 
 - *Geometry*
   - Fixing a missing include in `parallelIIShortcuts-viewer` example (David Coeurjolly, issue #1859, [#1862](https://github.com/DGtal-team/DGtal/pull/1862))
-  - `VoronoiMap` and `DistanceTransformation` now own a copy of their domain and metric. This fixes dangling pointers in the maps returned by `ShortcutsGeometry::getVoronoiMap` and `ShortcutsGeometry::getDistanceTransformation`, and in their python bindings (David Coeurjolly, [#1869](https://github.com/DGtal-team/DGtal/pull/1869)
+  - `VoronoiMap` and `DistanceTransformation` now own a copy of their domain and metric. This fixes dangling pointers in the maps returned by `ShortcutsGeometry::getVoronoiMap` and `ShortcutsGeometry::getDistanceTransformation`, and in their python bindings (David Coeurjolly, [#1869](https://github.com/DGtal-team/DGtal/pull/1869))
+  - Fixing warning in `SphericalHoughNormalVectorEstimator` (cast issue in `rand()` usage) (David Coeurjolly, [#1870](https://github.com/DGtal-team/DGtal/pull/1870))
+
 
 - *Doc*
   - `A` class renamed to avoid extra doxygen links in DOX (David Coeurjolly, [#1856](https://github.com/DGtal-team/DGtal/pull/1856))

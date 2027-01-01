@@ -12,7 +12,7 @@ foreach(python_test ${python_tests_})
   set(python_test_name_ python||${module_name_}||${python_test})
   add_test(NAME ${python_test_name_}
     COMMAND
-    ${PYTHON_EXECUTABLE}
+    ${Python_EXECUTABLE}
     -m pytest
     ${pytest_options}
     ${test_folder}/${python_test}
